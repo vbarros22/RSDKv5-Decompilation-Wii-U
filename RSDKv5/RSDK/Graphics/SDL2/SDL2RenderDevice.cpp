@@ -78,6 +78,10 @@ bool RenderDevice::Init()
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     SDL_SetHint(SDL_HINT_RENDER_VSYNC, videoSettings.vsync ? "1" : "0");
 
+#if RETRO_USE_GAMEPAD_UI
+    GamepadUi::MakeWindow(); // before the TV's window: the window made last gets the focus
+#endif
+
     window = SDL_CreateWindow(gameTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, videoSettings.windowWidth, videoSettings.windowHeight,
                               SDL_WINDOW_ALLOW_HIGHDPI | flags);
 
@@ -101,6 +105,10 @@ bool RenderDevice::Init()
 
     if (!SetupRendering() || !AudioDevice::Init())
         return false;
+
+#if RETRO_USE_GAMEPAD_UI
+    GamepadUi::Init(); // the GamePad's screen; without it the GamePad shows the game as before
+#endif
 
     InitInputDevices();
     return true;
@@ -131,6 +139,9 @@ void RenderDevice::FlipScreen()
         windowRefreshDelay--;
         if (!windowRefreshDelay)
             UpdateGameWindow();
+#if RETRO_USE_GAMEPAD_UI
+        GamepadUi::Frame();
+#endif
         return;
     }
 
@@ -341,6 +352,11 @@ void RenderDevice::FlipScreen()
     }
     // no change here
     SDL_RenderPresent(renderer);
+
+#if RETRO_USE_GAMEPAD_UI
+    // The GamePad's screen, presented after the TV's: while it is up, its present swaps both screens
+    GamepadUi::Frame();
+#endif
 }
 
 void RenderDevice::Release(bool32 isRefresh)
@@ -368,6 +384,11 @@ void RenderDevice::Release(bool32 isRefresh)
             free(displayInfo.displays);
         displayInfo.displays = NULL;
     }
+
+#if RETRO_USE_GAMEPAD_UI
+    if (!isRefresh)
+        GamepadUi::Shutdown();
+#endif
 
     if (!isRefresh && renderer)
         SDL_DestroyRenderer(renderer);
@@ -896,8 +917,17 @@ void RenderDevice::GetWindowSize(int32 *width, int32 *height)
 
 void RenderDevice::ProcessEvent(SDL_Event event)
 {
+#if RETRO_USE_GAMEPAD_UI
+    if (GamepadUi::TakeEvent(event)) // a touch on the GamePad's screen
+        return;
+#endif
+
     switch (event.type) {
         case SDL_WINDOWEVENT:
+#if RETRO_USE_GAMEPAD_UI
+            if (window && event.window.windowID != SDL_GetWindowID(window)) // the GamePad's window
+                break;
+#endif
             switch (event.window.event) {
                 case SDL_WINDOWEVENT_MAXIMIZED: {
                     SDL_RestoreWindow(window);

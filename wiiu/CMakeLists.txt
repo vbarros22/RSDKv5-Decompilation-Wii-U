@@ -15,6 +15,10 @@ add_library(RSDKv5 OBJECT
 	"../RSDKv5/RSDK/Core/Link.cpp"
 	"../RSDKv5/RSDK/Core/ModAPI.cpp"
 	"../RSDKv5/RSDK/Dev/Debug.cpp"
+	"../RSDKv5/RSDK/Dev/WiiU/GamepadUi.cpp"
+	"../RSDKv5/RSDK/Dev/WiiU/Port.cpp"
+	"../RSDKv5/RSDK/Dev/WiiU/PortText.cpp"
+	"../RSDKv5/RSDK/Dev/WiiU/UiDraw.cpp"
 	"../RSDKv5/RSDK/Storage/Storage.cpp"
 	"../RSDKv5/RSDK/Storage/Text.cpp"
 	"../RSDKv5/RSDK/Graphics/Drawing.cpp"
@@ -54,6 +58,12 @@ target_compile_definitions(RSDKv5 PUBLIC # Public because the game itself relies
 	RETRO_REVISION=2
 	RETRO_DISABLE_LOG=1	# Disable logging because even just destroying an enemy will cause a debug message to be logged which causes the Wii U build to stutter.
 )
+
+# The GamePad's own screen (RSDKv5/RSDK/Dev/WiiU): the game links RSDKv5/RSDK/Dev/WiiU/GameInfo.c in with its objects.
+option(RSDKv5_WIIU_GAMEPAD_UI "The GamePad shows its own screen (HUD, achievements, options) while the game plays on the TV." ON)
+if(RSDKv5_WIIU_GAMEPAD_UI)
+	target_compile_definitions(RSDKv5 PUBLIC RETRO_USE_GAMEPAD_UI=1)
+endif()
 
 if(RSDKv5_STATIC)
 	target_link_options(RSDKv5 PUBLIC "-static")

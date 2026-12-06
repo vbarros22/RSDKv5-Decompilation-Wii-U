@@ -88,6 +88,9 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
         }
 
         InitEngine();
+#if RETRO_USE_GAMEPAD_UI
+        GamepadUi::LoadArtAtBoot(); // the GAME tab's art from the game's own sprites, before the first scene
+#endif
 #if RETRO_USE_MOD_LOADER
         // we confirmed the game actually is valid & running, lets start some callbacks
         videoSettings.shaderID = shader;

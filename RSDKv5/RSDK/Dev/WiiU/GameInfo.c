@@ -1,0 +1,253 @@
+// Compiled with the game (wiiu/CMakeLists.txt of the game): reads the run in progress for the GamePad screen. From
+// tinaut1986's 3DS port (RSDKv5/RSDK/Dev/CTR/GameInfo.c there).
+#include "Game.h"
+#include "GameInfo.h"
+
+void PortGame_GetInfo(PortGameInfo *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->gameMode = -1;
+    out->saveSlot = -1;
+    out->emeralds = -1;
+    if (!globals)
+        return;
+    out->gameMode  = globals->gameMode;
+    out->character = globals->playerID & 0xFF;
+    out->sidekick  = (globals->playerID >> 8) & 0xFF;
+    if (globals->saveSlotID != NO_SAVE_SLOT)
+        out->saveSlot = globals->saveSlotID;
+    // The run's save RAM: the slot's, or with no save globals->noSaveSlot, which keeps the emeralds of that run too
+    if (SaveGame && SaveGame->saveRAM)
+        out->emeralds = SaveGame_GetSaveRAM()->collectedEmeralds;
+    if (Player && Player->classID) {
+        EntityPlayer *p = RSDK_GET_ENTITY(SLOT_PLAYER1, Player);
+        if (p && p->classID == Player->classID) {
+            out->playerValid = 1;
+            out->character   = p->characterID;
+            out->rings       = p->rings;
+            out->score       = p->score;
+            out->lives       = p->lives;
+            out->shield      = p->shield;
+            out->super       = p->superState == SUPERSTATE_SUPER;
+            out->invincible  = p->invincibleTimer;
+            out->speedShoes  = p->speedShoesTimer;
+            out->hyperRing   = p->hyperRing;
+#if MANIA_USE_PLUS
+            // Encore's HUD shows the characters in place of the lives: the leader, the buddy (the sidekick's entity) and
+            // the stock (HUD_Draw: GET_STOCK_ID 1..3)
+            if (globals->gameMode == MODE_ENCORE) {
+                out->team[out->teamCount++] = p->characterID;
+                EntityPlayer *buddy = RSDK_GET_ENTITY(SLOT_PLAYER2, Player);
+                if (buddy->classID == Player->classID && buddy->characterID)
+                    out->team[out->teamCount++] = buddy->characterID;
+                for (int i = 1; i < 4; ++i)
+                    if (GET_STOCK_ID(i))
+                        out->team[out->teamCount++] = GET_STOCK_ID(i);
+            }
+#endif
+        }
+    }
+}
+
+void PortGame_HiddenDraw(unsigned short classID)
+{
+#if MANIA_USE_PLUS
+    if (HUD && classID == HUD->classID && HUD->swapCooldown > 0)
+        --HUD->swapCooldown;
+#endif
+}
+
+void PortGame_Immortal(int on)
+{
+    static int wasOn;
+    // The Special Stage has no Player: its ring counter (time drain, traps) is kept at 50 or more
+    if (on && UFO_Setup && UFO_Setup->classID && UFO_Setup->rings < 50)
+        UFO_Setup->rings = 50;
+    if (!Player || !Player->classID) { // no Player here (menus, Special Stage, Blue Spheres)
+        wasOn = 0;
+        return;
+    }
+    EntityPlayer *p = RSDK_GET_ENTITY(SLOT_PLAYER1, Player);
+    if (p->classID != Player->classID) {
+        wasOn = 0;
+        return;
+    }
+    // The effect shows only in play. A cutscene, an act clear or a paused scene takes the player's input away and may
+    // recycle his entity, and the stars made here then pointed at something that is not a player (crash in
+    // InvincibleStars). Out of play it is undone as if the option were off (no timer, no stars); it comes back with
+    // the input.
+    bool32 active = on && SceneInfo->state == ENGINESTATE_REGULAR && p->stateInput == Player_Input_P1;
+
+    EntityInvincibleStars *stars = NULL;
+    if (InvincibleStars && InvincibleStars->classID)
+        stars = RSDK_GET_ENTITY(Player->playerCount + RSDK.GetEntitySlot(p), InvincibleStars);
+    bool32 starsLive = stars && stars->classID == InvincibleStars->classID;
+
+    if (active) {
+        // No drowning (the air never runs out) and no crushing (squeezed between two solids: the flags are read by
+        // the player's next update, so they are cleared before it). Pits and other deaths still kill.
+        p->drownTimer = 0;
+        if (p->deathType == PLAYER_DEATH_DROWN)
+            p->deathType = PLAYER_DEATH_NONE;
+        if (p->collisionFlagH == (1 | 2))
+            p->collisionFlagH = 0;
+        if (p->collisionFlagV == (1 | 2))
+            p->collisionFlagV = 0;
+        if (p->invincibleTimer < 600) { // topped up (the item box gives 1260)
+            p->invincibleTimer = 1260;
+            if (stars && !starsLive && p->superState == SUPERSTATE_NONE)
+                RSDK.ResetEntity(stars, InvincibleStars->classID, p);
+        }
+        wasOn = 1;
+    }
+    else if (wasOn) {
+        if (p->invincibleTimer > 1)
+            p->invincibleTimer = 1;
+        if (starsLive)
+            RSDK.ResetEntity(stars, TYPE_BLANK, NULL);
+        wasOn = 0;
+    }
+}
+
+int PortGame_cameraAhead = 0;
+
+// OPTIONS > CAMERA, AHEAD: each camera that follows a player looks ahead of him, by Camera.lookPos.x, which the game
+// adds to the screen's position (Camera_SetCameraBounds) before clamping it to the stage's bounds and uses for nothing
+// else. The look-ahead grows with the player's speed on the ground once he has kept a speed over kFrom for kHold
+// frames in one direction, eases towards its target (a sixteenth of the way a frame, at most kStep), and stays as it
+// is in the air (a jump or a spring does not swing the view). Below kFrom, turning round, out of the follow states
+// (bosses, cutscenes, map view) or with the option off, it eases back to 0. Nothing is touched while it rests at 0.
+static void CameraAhead(void)
+{
+    enum { MAX_SCREENS = 4, kHold = 24 };
+    static const int32 kFrom = TO_FIXED(3), kFull = TO_FIXED(7), kMax = TO_FIXED(96), kStep = 0x18000, kMinStep = 0x4000;
+    static int32 cur[MAX_SCREENS];    // the look-ahead, 16.16
+    static int32 target[MAX_SCREENS]; // where it goes
+    static int32 wrote[MAX_SCREENS];  // the lookPos.x written last (a new camera, after a load, starts from its own)
+    static int held[MAX_SCREENS];     // frames over kFrom in one direction (sign = the direction)
+
+    if (!Camera || !Camera->classID || !Player || !Player->classID)
+        return;
+    foreach_all(Camera, camera)
+    {
+        const int s = camera->screenID;
+        if (s < 0 || s >= MAX_SCREENS)
+            continue;
+        if (camera->lookPos.x != wrote[s]) { // not ours: a new camera or the game set it
+            cur[s] = TO_FIXED(camera->lookPos.x);
+            target[s] = 0;
+            held[s]   = 0;
+        }
+        EntityPlayer *p = (EntityPlayer *)camera->target;
+        const bool32 follows = camera->state == Camera_State_FollowXY || camera->state == Camera_State_FollowX;
+        if (!PortGame_cameraAhead || !follows || !p || p->classID != Player->classID) {
+            target[s] = 0;
+            held[s]   = 0;
+        }
+        else if (p->onGround) {
+            const int32 v = p->velocity.x, speed = v < 0 ? -v : v;
+            if (speed < kFrom) {
+                held[s]   = 0;
+                target[s] = 0;
+            }
+            else {
+                const int dir = v < 0 ? -1 : 1;
+                if (held[s] * dir < 0) { // turned round
+                    held[s]   = 0;
+                    target[s] = 0;
+                }
+                if (held[s] * dir < kHold)
+                    held[s] += dir;
+                else {
+                    const int32 a = speed >= kFull ? kMax : (int32)((long long)kMax * (speed - kFrom) / (kFull - kFrom));
+                    target[s]     = dir * a;
+                }
+            }
+        }
+        if (!cur[s] && !target[s]) {
+            wrote[s] = camera->lookPos.x;
+            continue;
+        }
+        int32 d = target[s] - cur[s], step = d / 16;
+        const int32 ad = d < 0 ? -d : d;
+        if (step > kStep)
+            step = kStep;
+        else if (step < -kStep)
+            step = -kStep;
+        else if (step > -kMinStep && step < kMinStep)
+            step = ad < kMinStep ? d : (d < 0 ? -kMinStep : kMinStep);
+        cur[s] += step;
+        camera->lookPos.x = FROM_FIXED(cur[s] + (cur[s] < 0 ? -0x8000 : 0x8000));
+        wrote[s]          = camera->lookPos.x;
+    }
+}
+
+void PortGame_Tick(void)
+{
+    CameraAhead();
+    if (!UICreditsText || !UICreditsText->classID)
+        return;
+    for (int i = 0; i < ENTITY_COUNT; ++i) {
+        EntityUICreditsText *label = RSDK_GET_ENTITY(i, UICreditsText);
+        if (label->classID == UICreditsText->classID && label->state == UICreditsText_State_FadeOut && label->alpha <= 0)
+            RSDK.ResetEntity(label, TYPE_BLANK, NULL);
+    }
+}
+
+void PortGame_SceneMode(const char *category)
+{
+    if (!globals)
+        return;
+    if (!strcmp(category, "Mania Mode"))
+        globals->gameMode = MODE_MANIA;
+#if MANIA_USE_PLUS
+    else if (!strcmp(category, "Encore Mode"))
+        globals->gameMode = MODE_ENCORE;
+#endif
+}
+
+void PortGame_AirJump(int on)
+{
+    if (!on || !Player || !Player->classID || SceneInfo->state != ENGINESTATE_REGULAR)
+        return;
+    EntityPlayer *p = RSDK_GET_ENTITY(SLOT_PLAYER1, Player);
+    if (p->classID != Player->classID || p->stateInput != Player_Input_P1 || p->onGround)
+        return;
+    if (p->state == Player_State_Death || p->state == Player_State_Drown || p->state == Player_State_Hurt)
+        return;
+    // The game's X (one of the three jump buttons) held: keep rising
+    if (ControllerInfo[p->controllerID].keyX.down && p->velocity.y > -0x60000)
+        p->velocity.y = -0x60000;
+}
+
+// One bit per entity slot: that slot's box was already reported (or found open). Cleared again when the slot holds a
+// closed box, so a box restored by a checkpoint counts anew when it is opened again.
+static uint8 sBoxKnown[ENTITY_COUNT / 8 + 1];
+
+int PortGame_PollItems(int *types, int max, int reset)
+{
+    if (reset)
+        memset(sBoxKnown, 0, sizeof(sBoxKnown));
+    if (!ItemBox || !ItemBox->classID)
+        return 0;
+    int n = 0;
+    foreach_all(ItemBox, box)
+    {
+        const int slot  = RSDK.GetEntitySlot(box);
+        const uint8 bit = 1 << (slot & 7);
+        // The contents are given at the end of ItemBox_State_Break (a random box has its type by then)
+        const bool32 opened = box->state == ItemBox_State_IconFinish || box->state == ItemBox_State_Broken;
+        if (!opened)
+            sBoxKnown[slot >> 3] &= ~bit;
+        else if (!(sBoxKnown[slot >> 3] & bit)) {
+            sBoxKnown[slot >> 3] |= bit;
+#if MANIA_USE_PLUS
+            if (box->type == ITEMBOX_STOCK) // Encore's character boxes: no contents icon
+                continue;
+#endif
+            if (!reset && n < max)
+                types[n++] = box->type;
+        }
+    }
+    return n;
+}

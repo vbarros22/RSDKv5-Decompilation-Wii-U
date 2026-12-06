@@ -349,6 +349,9 @@ void RSDK::InitObjects()
 }
 void RSDK::ProcessObjects()
 {
+#if RETRO_USE_GAMEPAD_UI
+    PortGame_Tick(); // OPTIONS > CAMERA, and the credits' finished lines cleared (GameInfo.c)
+#endif
     for (int32 i = 0; i < DRAWGROUP_COUNT; ++i) drawGroups[i].entityCount = 0;
 
     for (int32 o = 0; o < sceneInfo.classCount; ++o) {
@@ -765,6 +768,13 @@ void RSDK::ProcessObjectDrawLists()
                         sceneInfo.entitySlot = list->entries[i];
                         validDraw            = false;
                         sceneInfo.entity     = &objectEntityList[list->entries[i]];
+#if RETRO_USE_GAMEPAD_UI
+                        // The game's HUD under OPTIONS > TV HUD (the GamePad's GAME tab shows it)
+                        if (sceneInfo.entity->visible && Port::HideHud(sceneInfo.entity->classID)) {
+                            PortGame_HiddenDraw(sceneInfo.entity->classID); // its draw also counts the swap cooldown down
+                            continue;
+                        }
+#endif
                         if (sceneInfo.entity->visible) {
                             if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].draw)
                                 objectClassList[stageObjectIDs[sceneInfo.entity->classID]].draw();

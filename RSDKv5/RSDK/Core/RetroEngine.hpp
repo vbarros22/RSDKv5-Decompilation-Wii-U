@@ -245,6 +245,12 @@ enum GameRegions {
 #define RSDK_AUTOBUILD (0)
 #endif
 
+// The GamePad's own screen on the Wii U (RSDK/Dev/WiiU/GamepadUi.cpp): set by wiiu/CMakeLists.txt. It needs the game
+// to be built with RSDK/Dev/WiiU/GameInfo.c.
+#ifndef RETRO_USE_GAMEPAD_UI
+#define RETRO_USE_GAMEPAD_UI (0)
+#endif
+
 // Enables the use of the mod loader
 #ifndef RETRO_USE_MOD_LOADER
 #define RETRO_USE_MOD_LOADER (!RETRO_USE_ORIGINAL_CODE && 1)
@@ -601,6 +607,12 @@ extern "C" {
 #include "RSDK/Scene/Objects/DefaultObject.hpp"
 #if RETRO_REV02
 #include "RSDK/Scene/Objects/DevOutput.hpp"
+
+#if RETRO_USE_GAMEPAD_UI
+#include "RSDK/Dev/WiiU/GameInfo.h"
+#include "RSDK/Dev/WiiU/Port.hpp"
+#include "RSDK/Dev/WiiU/GamepadUi.hpp"
+#endif
 #endif
 
 #if !RETRO_REV0U

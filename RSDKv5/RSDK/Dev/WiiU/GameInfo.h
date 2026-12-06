@@ -1,0 +1,66 @@
+#ifndef GAME_INFO_WIIU_H
+#define GAME_INFO_WIIU_H
+
+// What the GamePad screen's GAME tab shows about the run in progress, read from the game's own state by GameInfo.c,
+// which is compiled with the game (its headers, its `globals`, its objects) and linked into the same binary. From
+// tinaut1986's 3DS port (RSDKv5/RSDK/Dev/CTR/GameInfo.h there).
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    int playerValid;      // slot 0 holds a Player (not a menu, not the Special Stage's UFO_Player)
+    int character;        // ID_SONIC 1, ID_TAILS 2, ID_KNUCKLES 4, ID_MIGHTY 8, ID_RAY 16 (0: unknown)
+    int sidekick;         // the assist's ID (0: none)
+    int rings, score, lives, shield, super;
+    int gameMode;         // 0 Mania, 1 Encore, 2 Time Attack, 3 Competition (Plus numbering), -1 unknown
+    int saveSlot;         // -1: no save
+    int emeralds;         // bit mask of the save's chaos emeralds (-1: unknown)
+    int invincible;       // frames of invincibility left (the item box's, not the hit's)
+    int speedShoes;       // frames of speed shoes left
+    int hyperRing;        // the hyper ring is on
+    int teamCount;        // Encore: the characters the HUD shows, leader first (0 elsewhere)
+    int team[5];          // their IDs (ID_SONIC 1 .. ID_RAY 16): the leader, the buddy, then the stock (up to three)
+} PortGameInfo;
+
+void PortGame_GetInfo(PortGameInfo *out);
+
+// EXTRAS > IMMORTAL: called every frame. On, player 1 keeps the item box's invincibility (its
+// stars too, made again when the scene has none): enemies and spikes do not hurt, touching enemies breaks them. It also
+// keeps the Special Stage's rings up, and there is no drowning or crushing. Pits and other deaths still kill. Off, the invincibility runs out at once.
+void PortGame_Immortal(int on);
+
+// EXTRAS > AIR JUMP: called every frame. On, player 1 in the air rises while the button the game calls X is held
+// (jumping again and again, to reach high places quickly).
+void PortGame_AirJump(int on);
+
+// Every frame, before the objects update, in every build: game logic quirks that cost a console what a PC does not notice.
+// The credits' text lines that fade out (UICreditsText_State_FadeOut) are never destroyed by the game: at alpha 0 they
+// go back to SetupIdleDelay and straight to FadeOut again, for good, so the entities pile up as the credits go on and
+// each is still updated and drawn. They are destroyed here.
+void PortGame_Tick(void);
+
+// OPTIONS > CAMERA (Port::cameraAhead): 1 AHEAD, the view moves ahead of the player at speed (CameraAhead in
+// GameInfo.c, run by PortGame_Tick); 0 CLASSIC, the game's own camera.
+extern int PortGame_cameraAhead;
+
+// A scene picked from the STAGES list: the game mode follows its category ("Encore Mode" -> Encore, "Mania Mode" ->
+// Mania), as the menus would have set it; the other categories leave it.
+void PortGame_SceneMode(const char *category);
+
+// An entity whose draw the port skipped (the HUD hidden while the GAME tab shows its numbers). HUD_Draw also counts the
+// Encore character swap's cooldown down (HUD->swapCooldown, one step per drawn frame); with it skipped the cooldown
+// stayed at 60 after the first swap and every further one failed. It is counted down here instead.
+void PortGame_HiddenDraw(unsigned short classID);
+
+// Item boxes opened since the last call: their contents (the game's ITEMBOX_* numbering, which is also the frame of
+// the contents icon in Global/ItemBox.bin animation 2), at most `max`; returns how many. `reset` after a scene load:
+// the boxes already open in it (reloaded from a checkpoint) are taken as known, not as news.
+int PortGame_PollItems(int *types, int max, int reset);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
