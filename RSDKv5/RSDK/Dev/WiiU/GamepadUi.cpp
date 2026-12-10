@@ -1751,10 +1751,14 @@ static void Draw()
 static bool sFingerDown;
 static int sFingerX, sFingerY;
 static bool sTestTouch; // TestTouch drives the finger: SDL's touches are not read
+// The finger as SDL last reported it, whatever the mode, as of the end of a frame's events: some SDL versions send a
+// finger up and down again on every poll while the screen is touched, so a touch is told from the next one by frames
+static bool sRawDown;
+static float sRawX, sRawY; // 0..1 across the GamePad
 // MIRROR: the hold that brings this screen back
 static u64 sHoldSince;
 static float sHoldX, sHoldY;
-static bool sHoldSwallow; // the hold switched back: the rest of that touch is ours
+static bool sHoldSwallow; // the hold switched back: the rest of that touch is ours, until the finger leaves
 
 static void FingerTo(float nx, float ny)
 {
@@ -1771,22 +1775,12 @@ bool TakeEvent(const SDL_Event &e)
         case SDL_FINGERMOTION:
         case SDL_FINGERUP: {
             const bool down = e.type != SDL_FINGERUP;
-            if (Port::gamepad == 1) { // MIRROR: the game's touch, unless it is held still for a second
-                if (e.type == SDL_FINGERDOWN) {
-                    sHoldSince = Now();
-                    sHoldX = e.tfinger.x, sHoldY = e.tfinger.y;
-                }
-                else if (e.type == SDL_FINGERMOTION && (fabsf(e.tfinger.x - sHoldX) > 0.03f || fabsf(e.tfinger.y - sHoldY) > 0.05f))
-                    sHoldSince = 0;
-                if (!down)
-                    sHoldSince = 0;
+            sRawDown        = down;
+            sRawX = e.tfinger.x, sRawY = e.tfinger.y;
+            if (Port::gamepad == 1) // MIRROR: the game's touch (Update watches for the hold)
                 return false;
-            }
-            if (sHoldSwallow) {
-                if (!down)
-                    sHoldSwallow = false;
+            if (sHoldSwallow) // Update lets go once a frame ends with the finger up
                 return true;
-            }
             sFingerDown = down;
             FingerTo(e.tfinger.x, e.tfinger.y);
             return true;
@@ -1828,11 +1822,20 @@ static void Update()
         sDirty    = true;
     }
 
-    // MIRROR: only the hold that switches back
+    // MIRROR: only the hold that switches back: the finger down at the end of every frame for a second, without moving
+    if (sHoldSwallow && !sRawDown)
+        sHoldSwallow = false;
     if (Port::gamepad == 1) {
+        if (!sRawDown)
+            sHoldSince = 0;
+        else if (!sHoldSince || fabsf(sRawX - sHoldX) > 0.03f || fabsf(sRawY - sHoldY) > 0.05f) {
+            sHoldSince = Now();
+            sHoldX = sRawX, sHoldY = sRawY;
+        }
         if (sHoldSince && Now() - sHoldSince >= 1000) {
-            sHoldSince   = 0;
-            sHoldSwallow = true;
+            sHoldSince    = 0;
+            sHoldSwallow  = true;
+            sFingerDown   = false;
             Port::gamepad = 0;
             SaveAll();
             sDirty = true;
