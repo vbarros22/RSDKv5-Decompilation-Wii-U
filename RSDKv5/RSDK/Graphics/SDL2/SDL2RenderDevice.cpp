@@ -964,6 +964,21 @@ void RenderDevice::ProcessEvent(SDL_Event event)
 
                 if (SKU::InitSDL2InputDevice(id, game_controller) == NULL)
                     SDL_GameControllerClose(game_controller);
+#if RETRO_PLATFORM == RETRO_WIIU
+                else {
+                    // A controller that drops out for a moment comes back as a new device (a new instance ID), while
+                    // the player's slot still names the old one: no input until the game assigns slots again. The
+                    // first slot left without its device takes the one that came back.
+                    for (int32 slot = 0; slot < PLAYER_COUNT; ++slot) {
+                        const int32 bound = inputSlots[slot];
+                        if (bound == INPUT_NONE || bound == INPUT_AUTOASSIGN || bound == INPUT_UNASSIGNED || InputDeviceFromID((uint32)bound))
+                            continue;
+                        inputSlots[slot]       = (int32)id;
+                        inputSlotDevices[slot] = InputDeviceFromID(id);
+                        break;
+                    }
+                }
+#endif
             }
 
             break;
