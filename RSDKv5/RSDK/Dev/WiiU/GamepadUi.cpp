@@ -1938,6 +1938,14 @@ void Frame()
     Port::ApplyExtras();
     Update();
     const bool ui = Port::gamepad == 0;
+    if (ui) {
+        // The touch screen is this screen's: the game must see no touch. A touch the game saw before (MIRROR, or the
+        // hold that left it) ends with a release this screen takes, so the game's touch stayed down, and the game's
+        // menus, which ignore the buttons while a touch is down, stopped answering them.
+        for (int32 t = 0; t < 0x10; ++t)
+            touchInfo.down[t] = false;
+        touchInfo.count = 0;
+    }
     if (sDrcHint) { // the TV's present of this frame left the swap to this window
         // GAME in a stage: every frame (the time's hundredths); otherwise on a change and four times a second
         const u64 now     = Now();
