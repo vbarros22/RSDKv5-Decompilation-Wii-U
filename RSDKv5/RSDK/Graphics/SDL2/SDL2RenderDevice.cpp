@@ -133,6 +133,81 @@ void RenderDevice::CopyFrameBuffer()
     }
 }
 
+#if RETRO_USE_GAMEPAD_UI
+// MIRROR's copies of the screens' textures, which belong to the GamePad's renderer
+static SDL_Renderer *mirrorRenderer;
+static SDL_Texture *mirrorTexture[SCREEN_COUNT];
+static float2 mirrorSize;
+
+bool RenderDevice::DrawGameOn(SDL_Renderer *target)
+{
+    const int32 count = videoSettings.screenCount;
+    if (!target || count < 1 || count > SCREEN_COUNT)
+        return false;
+
+    // The textures at the TV's textures' size, made again when that or the renderer changes
+    if (target != mirrorRenderer || mirrorSize.x != textureSize.x || mirrorSize.y != textureSize.y) {
+        if (target == mirrorRenderer)
+            for (int32 s = 0; s < SCREEN_COUNT; ++s)
+                if (mirrorTexture[s])
+                    SDL_DestroyTexture(mirrorTexture[s]);
+        // nearest: the game's pixels at whole sizes (424x240 twice over on the GamePad's 854x480)
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+        for (int32 s = 0; s < SCREEN_COUNT; ++s)
+            mirrorTexture[s] = SDL_CreateTexture(target, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, textureSize.x, textureSize.y);
+        mirrorRenderer = target;
+        mirrorSize     = textureSize;
+    }
+
+    // The frames, as CopyFrameBuffer copies them to the TV's textures
+    for (int32 s = 0; s < count; ++s) {
+        if (!mirrorTexture[s])
+            return false;
+        int32 pitch    = 0;
+        uint16 *pixels = NULL;
+        if (SDL_LockTexture(mirrorTexture[s], NULL, (void **)&pixels, &pitch) != 0)
+            return false;
+        uint16 *frameBuffer = screens[s].frameBuffer;
+        for (int32 y = 0; y < SCREEN_YSIZE; ++y) {
+            memcpy(pixels, frameBuffer, screens[s].size.x * sizeof(uint16));
+            frameBuffer += screens[s].pitch;
+            pixels += pitch / sizeof(uint16);
+        }
+        SDL_UnlockTexture(mirrorTexture[s]);
+    }
+
+    // The TV's layout: the same vertices, in the same logical size (the game's pixels), which SDL scales to the window
+    SDL_RenderSetLogicalSize(target, videoSettings.pixWidth, SCREEN_YSIZE);
+    SDL_SetRenderDrawColor(target, 0, 0, 0, 0xFF);
+    SDL_RenderClear(target);
+    int32 starts[SCREEN_COUNT] = { 0 };
+    switch (count) {
+        default:
+        case 1: starts[0] = 0; break;
+#if RETRO_REV02
+        case 2: starts[0] = startVertex_2P[0], starts[1] = startVertex_2P[1]; break;
+        case 3: starts[0] = startVertex_3P[0], starts[1] = startVertex_3P[1], starts[2] = startVertex_3P[2]; break;
+        case 4: starts[0] = 30, starts[1] = 36, starts[2] = 42, starts[3] = 48; break;
+#else
+        case 2: starts[0] = 6, starts[1] = 12; break;
+#endif
+    }
+    for (int32 s = 0; s < count; ++s) {
+        const RenderVertex *v = &vertexBuffer[starts[s]];
+        SDL_RenderGeometryRaw(target, mirrorTexture[s], &v->pos.x, sizeof(RenderVertex), (SDL_Color *)&v->color, sizeof(RenderVertex), &v->tex.x,
+                              sizeof(RenderVertex), 6, NULL, 0, 0);
+    }
+    const float dimAmount = videoSettings.dimMax * videoSettings.dimPercent;
+    if (dimAmount < 1.0f) {
+        SDL_SetRenderDrawBlendMode(target, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(target, 0, 0, 0, 0xFF - (dimAmount * 0xFF));
+        SDL_RenderFillRect(target, NULL);
+    }
+    SDL_RenderSetLogicalSize(target, 0, 0); // the GamePad screen's own drawing is in the window's pixels
+    return true;
+}
+#endif
+
 void RenderDevice::FlipScreen()
 {
     if (windowRefreshDelay > 0) {

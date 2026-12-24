@@ -36,7 +36,7 @@ void Port::Load()
     int v;
     while (fscanf(f, " %31[^=]=%d", key, &v) == 2) {
         if (!strcmp(key, "gamepad"))
-            gamepad = v == 1;
+            gamepad = v >= 0 && v <= 2 ? v : 0;
         else if (!strcmp(key, "hud"))
             hud = v < 0 || v > 2 ? 1 : v;
         else if (!strcmp(key, "tab"))

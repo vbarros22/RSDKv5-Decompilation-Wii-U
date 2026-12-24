@@ -22,6 +22,8 @@
 
 #if RETRO_PLATFORM == RETRO_WIIU
 #include <coreinit/memory.h>
+#include <proc_ui/procui.h>
+#include <vpad/input.h>
 #endif
 
 // Read by the Wii U renderer of the SDL fork (dependencies/wiiu/SDL, SDL_rpresent_wiiu.c)
@@ -899,12 +901,16 @@ static void DrawGameTab()
 enum { PBOX_X = 16, PBOX_Y = HEADER_H + 10, PBOX_W = W - 32, PBOX_H = H - HEADER_H - 20 };
 static const float kPromptBy = PBOX_Y + PBOX_H - 32;
 
+// The buttons along its bottom (OK alone, or up to three choices): hits 0, 1, 2.
+enum { INFO_MAX_BUTTONS = 3 };
 static struct {
     bool open;
     char title[64];
     const char *lines[3];
     int count;
-    void (*onOk)(); // what OK does besides closing the box
+    int buttons;                         // how many
+    const char *labels[INFO_MAX_BUTTONS]; // English, through Tr
+    void (*actions[INFO_MAX_BUTTONS])(); // what each does besides closing the box (NULL: nothing)
 } sInfo;
 enum { INFO_OK = 0 };
 
@@ -914,9 +920,22 @@ static void ShowInfo(const char *title, const char *const *lines, int count, voi
     sInfo.count = count > 3 ? 3 : count;
     for (int i = 0; i < sInfo.count; ++i)
         sInfo.lines[i] = lines[i];
-    sInfo.onOk = onOk;
-    sInfo.open = true;
-    sDirty     = true;
+    sInfo.buttons    = 1;
+    sInfo.labels[0]  = "OK";
+    sInfo.actions[0] = onOk;
+    sInfo.open       = true;
+    sDirty           = true;
+}
+
+// The same box with choices in place of OK
+static void ShowChoice(const char *title, const char *line, int buttons, const char *const *labels, void (*const *actions)())
+{
+    ShowInfo(title, &line, 1);
+    sInfo.buttons = buttons < 1 ? 1 : buttons > INFO_MAX_BUTTONS ? INFO_MAX_BUTTONS : buttons;
+    for (int i = 0; i < sInfo.buttons; ++i) {
+        sInfo.labels[i]  = labels[i];
+        sInfo.actions[i] = actions[i];
+    }
 }
 
 static void Button(float x, float y, float w, float h, const char *label, bool pressed, u32 edge, u32 textCol, float z)
@@ -925,13 +944,26 @@ static void Button(float x, float y, float w, float h, const char *label, bool p
     Text(Tr(label), x + w / 2, y + h / 2 - 7, 0.5f, textCol, C2D_AlignCenter, z + 0.02f);
 }
 
-static void InfoOkRect(float *x, float *y, float *w, float *h) { *w = 120, *h = 24, *x = W / 2.0f - 60, *y = kPromptBy; }
+// Button i of the box: 120 wide alone, the row split in equal parts with more
+static void InfoButtonRect(int i, float *x, float *y, float *w, float *h)
+{
+    const int n = sInfo.buttons;
+    const float gap = 8;
+    *h              = 24;
+    *y              = kPromptBy;
+    *w              = n <= 1 ? 120 : (PBOX_W - 24 - gap * (n - 1)) / n;
+    *x              = W / 2.0f - (n * *w + (n - 1) * gap) / 2 + i * (*w + gap);
+}
 
 static int InfoHit(int px, int py)
 {
-    float x, y, w, h;
-    InfoOkRect(&x, &y, &w, &h);
-    return Inside(px, py, x, y, w, h) ? INFO_OK : -1;
+    for (int i = 0; i < sInfo.buttons; ++i) {
+        float x, y, w, h;
+        InfoButtonRect(i, &x, &y, &w, &h);
+        if (Inside(px, py, x, y, w, h))
+            return i;
+    }
+    return -1;
 }
 
 static void DrawInfoBox()
@@ -950,9 +982,11 @@ static void DrawInfoBox()
         UiDraw::TextSize(sInfo.lines[i], 0.45f, NULL, &th, C2D_WordWrap, bw - 24);
         ly += th + 8 > 34 ? th + 8 : 34;
     }
-    float x, y, w, h;
-    InfoOkRect(&x, &y, &w, &h);
-    Button(x, y, w, h, "OK", PressedLook(INFO_OK), T().cellEdge, T().text, 0.9f);
+    for (int i = 0; i < sInfo.buttons; ++i) {
+        float x, y, w, h;
+        InfoButtonRect(i, &x, &y, &w, &h);
+        Button(x, y, w, h, sInfo.labels[i], PressedLook(i), T().cellEdge, T().text, 0.9f);
+    }
 }
 
 // ---------------------------------------------------------------- OPTIONS tab
@@ -1006,7 +1040,7 @@ static void DrawInfoSign(float cx, float cy, int tint, bool pressed, float z)
 
 static const char *const kOptName[OPT_COUNT] = { "GAMEPAD", "TV HUD", "THEME", "CAMERA", "EXTRAS" };
 static const char *const kOptHelp[OPT_COUNT] = {
-    "MIRROR SHOWS THE GAME ON THE GAMEPAD TOO. HOLD THE TOUCH SCREEN FOR A SECOND TO GET THIS SCREEN BACK",
+    "MIRROR SHOWS THE GAME ON THE GAMEPAD, OFF TURNS ITS SCREEN OFF. THE RIGHT STICK (PRESS IT) SWITCHES BETWEEN THIS SCREEN, MIRROR AND OFF; HOLDING THE TOUCH SCREEN FOR A SECOND ALSO BRINGS THIS SCREEN BACK",
     "AUTO HIDES THE GAME'S HUD ON THE TV WHILE THE GAME TAB SHOWS IT",
     "THE COLOURS OF THIS SCREEN",
     "AHEAD MOVES THE VIEW AHEAD OF THE PLAYER AT HIGH SPEED AND BACK WHEN SLOWING DOWN",
@@ -1018,7 +1052,7 @@ static void OptValue(int i, char *o, unsigned cap, u32 *col)
     const u32 good = Rgb(110, 220, 130), dim = T().dim, warn = Rgb(240, 200, 80);
     switch (i) {
         case OPT_GAMEPAD:
-            snprintf(o, cap, "%s", Tr(Port::gamepad ? "MIRROR" : "SECOND SCREEN"));
+            snprintf(o, cap, "%s", Tr(Port::gamepad == 1 ? "MIRROR" : Port::gamepad == 2 ? "OFF" : "SECOND SCREEN"));
             *col = good;
             break;
         case OPT_HUD: {
@@ -1086,11 +1120,9 @@ static void DrawThemeList()
     }
 }
 
-static void GoMirror()
-{
-    Port::gamepad = 1;
-    SaveAll();
-}
+static void SetMode(int mode);
+static void GoMirror() { SetMode(1); }
+static void GoOff() { SetMode(2); }
 
 static void TapOption(int i)
 {
@@ -1106,11 +1138,10 @@ static void TapOption(int i)
         return;
     }
     switch (i) {
-        case OPT_GAMEPAD: { // MIRROR, after saying how to come back (OK switches)
-            char title[64];
-            snprintf(title, sizeof(title), "%s: %s", Tr("GAMEPAD"), Tr("MIRROR"));
-            const char *lines[] = { Tr(kOptHelp[OPT_GAMEPAD]) };
-            ShowInfo(title, lines, 1, GoMirror);
+        case OPT_GAMEPAD: { // MIRROR or OFF, after saying how to come back
+            static const char *const labels[] = { "MIRROR", "OFF", "BACK" };
+            static void (*const actions[])()  = { GoMirror, GoOff, NULL };
+            ShowChoice(Tr("GAMEPAD"), Tr(kOptHelp[OPT_GAMEPAD]), 3, labels, actions);
             break;
         }
         case OPT_HUD: Port::hud = (Port::hud + 1) % 3; break;
@@ -1653,9 +1684,9 @@ static bool RippleRect(int hit, float *x, float *y, float *w, float *h)
         return false;
     *w = OPT_W, *h = OPT_H;
     if (sInfo.open) {
-        if (hit != INFO_OK)
+        if (hit >= sInfo.buttons)
             return false;
-        InfoOkRect(x, y, w, h);
+        InfoButtonRect(hit, x, y, w, h);
         return true;
     }
     if (Port::tab == TAB_OPTIONS && !sThemeOpen) {
@@ -1779,6 +1810,8 @@ bool TakeEvent(const SDL_Event &e)
             sRawX = e.tfinger.x, sRawY = e.tfinger.y;
             if (Port::gamepad == 1) // MIRROR: the game's touch (Update watches for the hold)
                 return false;
+            if (Port::gamepad == 2) // OFF: nobody's but the hold's
+                return true;
             if (sHoldSwallow) // Update lets go once a frame ends with the finger up
                 return true;
             sFingerDown = down;
@@ -1789,7 +1822,12 @@ bool TakeEvent(const SDL_Event &e)
         case SDL_MOUSEBUTTONUP:
         case SDL_MOUSEMOTION:
             // The touch screen's own mouse events: the game's touch input on this screen goes to the UI
-            return Port::gamepad == 0 && (e.type == SDL_MOUSEMOTION ? e.motion.which : e.button.which) == SDL_TOUCH_MOUSEID;
+            return Port::gamepad != 1 && (e.type == SDL_MOUSEMOTION ? e.motion.which : e.button.which) == SDL_TOUCH_MOUSEID;
+        case SDL_CONTROLLERBUTTONDOWN:
+            // The right stick pressed (the game has no use for it): the next mode, this screen -> MIRROR -> OFF
+            if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK)
+                SetMode((Port::gamepad + 1) % 3);
+            return false;
         default: return false;
     }
 }
@@ -1822,10 +1860,11 @@ static void Update()
         sDirty    = true;
     }
 
-    // MIRROR: only the hold that switches back: the finger down at the end of every frame for a second, without moving
+    // MIRROR and OFF: only the hold that switches back: the finger down at the end of every frame for a second, without
+    // moving
     if (sHoldSwallow && !sRawDown)
         sHoldSwallow = false;
-    if (Port::gamepad == 1) {
+    if (Port::gamepad != 0) {
         if (!sRawDown)
             sHoldSince = 0;
         else if (!sHoldSince || fabsf(sRawX - sHoldX) > 0.03f || fabsf(sRawY - sHoldY) > 0.05f) {
@@ -1833,12 +1872,10 @@ static void Update()
             sHoldX = sRawX, sHoldY = sRawY;
         }
         if (sHoldSince && Now() - sHoldSince >= 1000) {
-            sHoldSince    = 0;
-            sHoldSwallow  = true;
-            sFingerDown   = false;
-            Port::gamepad = 0;
-            SaveAll();
-            sDirty = true;
+            sHoldSince   = 0;
+            sHoldSwallow = true;
+            sFingerDown  = false;
+            SetMode(0);
         }
         return;
     }
@@ -1892,10 +1929,10 @@ static void Update()
             hit = ExtrasHit(t.px, t.py);
     }
     if ((down & KEY_TOUCH) && hit >= 0) {
-        if (sInfo.open) { // OK
+        if (sInfo.open) { // a button: OK or a choice
             sInfo.open = false;
-            if (sInfo.onOk)
-                sInfo.onOk();
+            if (sInfo.actions[hit])
+                sInfo.actions[hit]();
         }
         else if (achTab)
             ; // AchInput acted already
@@ -1931,34 +1968,91 @@ static void SetDrcHint(bool on)
     sDrcHint = on;
 }
 
+// OFF turns the GamePad's display off (VPAD_LCD_OFF), which stays off until told otherwise: it is turned back on for
+// the other modes, for the HOME menu and the system (the app in the background) and when the game ends.
+static bool sLcdOff, sInBackground;
+
+static void ApplyLcd()
+{
+    const bool off = sReady && Port::gamepad == 2 && !sInBackground;
+    if (off == sLcdOff)
+        return;
+#if RETRO_PLATFORM == RETRO_WIIU
+    VPADSetLcdMode(VPAD_CHAN_0, off ? VPAD_LCD_OFF : VPAD_LCD_ON);
+#endif
+    sLcdOff = off;
+}
+
+#if RETRO_PLATFORM == RETRO_WIIU
+static uint32_t OnForegroundRelease(void *)
+{
+    sInBackground = true;
+    ApplyLcd();
+    return 0;
+}
+
+static uint32_t OnForegroundAcquire(void *)
+{
+    sInBackground = false;
+    ApplyLcd();
+    return 0;
+}
+#endif
+
+// OPTIONS > GAMEPAD, the right stick and the hold: 0 this screen, 1 MIRROR, 2 OFF
+static void SetMode(int mode)
+{
+    if (mode < 0 || mode > 2 || mode == Port::gamepad)
+        return;
+    Port::gamepad = mode;
+    sInfo.open    = false;
+    sThemeOpen    = false;
+    SaveAll();
+    ApplyLcd();
+    sDirty = true;
+}
+
 void Frame()
 {
     if (!sReady)
         return;
     Port::ApplyExtras();
     Update();
-    const bool ui = Port::gamepad == 0;
-    if (ui) {
-        // The touch screen is this screen's: the game must see no touch. A touch the game saw before (MIRROR, or the
+    ApplyLcd();
+    const int mode = Port::gamepad;
+    if (mode != 1) {
+        // The touch screen is not the game's: the game must see no touch. A touch the game saw before (MIRROR, or the
         // hold that left it) ends with a release this screen takes, so the game's touch stayed down, and the game's
         // menus, which ignore the buttons while a touch is down, stopped answering them.
         for (int32 t = 0; t < 0x10; ++t)
             touchInfo.down[t] = false;
         touchInfo.count = 0;
     }
-    if (sDrcHint) { // the TV's present of this frame left the swap to this window
-        // GAME in a stage: every frame (the time's hundredths); otherwise on a change and four times a second
-        const u64 now     = Now();
-        const bool moving = Port::tab == TAB_GAME && (sceneInfo.state & 3) == ENGINESTATE_REGULAR;
-        if (ui && (sDirty || moving || sToastAch >= 0 || now - sLastDraw >= 250)) {
-            Draw();
-            sLastDraw = now;
-            sDirty    = false;
+    if (sDrcHint) { // the TV's present of this frame left the GamePad and the swap to this window
+        if (mode == 0) {
+            // GAME in a stage: every frame (the time's hundredths); otherwise on a change and four times a second
+            const u64 now     = Now();
+            const bool moving = Port::tab == TAB_GAME && (sceneInfo.state & 3) == ENGINESTATE_REGULAR;
+            if (sDirty || moving || sToastAch >= 0 || now - sLastDraw >= 250) {
+                Draw();
+                sLastDraw = now;
+                sDirty    = false;
+            }
+            UiDraw::Present();
         }
-        UiDraw::Present();
+        else if (mode == 1 && RenderDevice::DrawGameOn(sRenderer)) // MIRROR: the game, drawn for the GamePad's 854x480
+            SDL_RenderPresent(sRenderer);
+        else { // OFF (the display is off; black if it cannot be), or a frame MIRROR could not draw
+            SDL_SetRenderDrawColor(sRenderer, 0, 0, 0, 0xFF);
+            SDL_RenderClear(sRenderer);
+            SDL_RenderPresent(sRenderer);
+        }
     }
-    if (ui != sDrcHint) { // MIRROR on or off: from the next frame (the TV's window draws on both screens and swaps them)
-        SetDrcHint(ui);
+    // From the next frame on. MIRROR draws the game's screens itself; a video or a picture (no screens) it leaves to the
+    // TV's window, which then draws on both screens and swaps them, as before this screen.
+    const bool drc = mode != 1 || videoSettings.screenCount >= 1;
+    if (drc != sDrcHint) {
+        SetDrcHint(drc);
         sDirty = true;
     }
 }
@@ -2015,6 +2109,11 @@ bool Init()
         Shutdown();
         return false;
     }
+#if RETRO_PLATFORM == RETRO_WIIU
+    ProcUIRegisterCallback(PROCUI_CALLBACK_RELEASE, OnForegroundRelease, NULL, 101);
+    ProcUIRegisterCallback(PROCUI_CALLBACK_ACQUIRE, OnForegroundAcquire, NULL, 101);
+#endif
+    ApplyLcd();
     PrintLog(PRINT_NORMAL, "GamePad UI: up");
     return true;
 }
@@ -2023,6 +2122,7 @@ void Shutdown()
 {
     SetDrcHint(false);
     sReady = false;
+    ApplyLcd(); // the display back on
     UiDraw::Shutdown();
     if (sRenderer)
         SDL_DestroyRenderer(sRenderer);

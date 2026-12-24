@@ -12,7 +12,7 @@ namespace RSDK
 namespace Port
 {
 
-extern int gamepad;      // OPTIONS > GAMEPAD: 0 the second screen (this UI), 1 mirror (the game on the GamePad too)
+extern int gamepad;      // OPTIONS > GAMEPAD: 0 the second screen (this UI), 1 mirror (the game on the GamePad too), 2 off
 extern int hud;          // OPTIONS > TV HUD: 0 shown, 1 auto (hidden while the GAME tab is open), 2 hidden
 extern int tab;          // the open tab
 extern int theme;        // OPTIONS > THEME

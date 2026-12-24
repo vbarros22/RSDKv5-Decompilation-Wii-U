@@ -43,6 +43,12 @@ public:
 
     static bool ProcessEvents();
 
+#if RETRO_USE_GAMEPAD_UI
+    // The game's screens drawn on another renderer (the GamePad's, OPTIONS > GAMEPAD > MIRROR): at the game's own
+    // size there, not shrunk from the TV's picture. False when there is no screen to draw (a video or a picture).
+    static bool DrawGameOn(SDL_Renderer *target);
+#endif
+
     static void InitFPSCap();
     static bool CheckFPSCap();
     static void UpdateFPSCap();
