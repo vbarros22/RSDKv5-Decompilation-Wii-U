@@ -38,9 +38,14 @@ bool IsOpen();
 void FrameShown();
 // The canvas over what `renderer` has drawn, as large as its logical size (the game's picture): before its present.
 void DrawOverlay(SDL_Renderer *renderer);
+// The game's small letters (UI/SmallFont.bin, copied at boot) for the GamePad screen with OPTIONS > FONT on GAME: the
+// character's pixels (RGBA, R in the low byte; NULL for a space), size and its top from the line's middle. False: none.
+bool GameLetter(int c, const uint32_t **pix, int *w, int *h, int *py);
 // Tests: buttons held (PAD_*), and the canvas as it is now (RGBA, R in the low byte).
 void TestHold(unsigned buttons);
 const uint32_t *TestCanvas(int *w, int *h);
+int TestRedrawUs(); // a redraw now, its time
+
 } // namespace TvMenu
 #endif
 #endif

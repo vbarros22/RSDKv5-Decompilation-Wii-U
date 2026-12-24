@@ -72,6 +72,8 @@ void Text(const char *s, float x, float y, float scale, uint32_t color, unsigned
 // The size `s` takes (the widest line, the lines' height); with WORD_WRAP as wrapped at wrapW.
 void TextSize(const char *s, float scale, float *w, float *h, unsigned flags = 0, float wrapW = 0);
 float LineHeight(float scale);
+// OPTIONS > FONT: the game's own letters where it has them (TvMenu::GameLetter), from the next text drawn.
+void UseGameFont(bool on);
 
 } // namespace UiDraw
 

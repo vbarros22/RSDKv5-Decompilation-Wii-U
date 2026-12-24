@@ -59,13 +59,17 @@ enum { W = 960, H = 544, M = 24, HEADER_H = 60, FOOTER_Y = 500 };
 uint32 sCanvas[W * H]; // RGBA (R in the low byte), straight alpha: SDL_PIXELFORMAT_ABGR8888
 bool sReady;
 
-// The canvas on a renderer (the TV's, the GamePad's while it mirrors): a texture each, with the rows it lacks
+// The canvas on a renderer (the TV's, the GamePad's while it mirrors): two textures each, with the rows each lacks. A
+// change goes to the one the GPU is not drawing from (the Wii U renderer's SDL_UpdateTexture waits for the GPU to be
+// done with a texture: one texture, brought up to date every redraw, held the menu back in MAIN MENU's animations).
 struct Copy {
     SDL_Renderer *renderer;
-    SDL_Texture *tex;
-    int32 lo, hi;
+    SDL_Texture *tex[2];
+    int32 lo[2], hi[2];
+    int cur;
 };
 Copy sCopy[2];
+uint32 sShown[W * H]; // the canvas as the textures were last given it: a redraw sends only the rows that differ
 int32 sDrawnLo = H, sDrawnHi = 0; // rows the last redraw put something on (cleared by the next)
 bool sDirty    = true;            // the canvas must be redrawn
 bool sVisible;                    // something is on it
@@ -1342,7 +1346,7 @@ void RowText(int32 tab, int32 row, CellText *t)
                     t->name = "FONT";
                     snprintf(t->value, cap, "%s", Port::gameFont ? (sGameFont ? "GAME" : "GAME (NOT FOUND)") : "SYSTEM");
                     t->index = Port::gameFont;
-                    t->help  = "The letters of this menu: the game's own, or the console's.";
+                    t->help  = "The letters of this menu and of the GamePad's screen: the game's own, or the console's.";
                     break;
                 case OPT_GAMEPAD:
                     t->name = "GAMEPAD";
@@ -2589,14 +2593,20 @@ void Redraw()
         if (took > 40000) // a redraw that holds the menu back
             DEV_LOG("TV menu redraw: %d ms (theme %d, tab %d)", (int)(took / 1000), Port::tvTheme, (int)sTab);
     }
-    sVisible       = sDrawnLo < sDrawnHi;
-    const int32 lo = oldLo < sDrawnLo ? oldLo : sDrawnLo, hi = oldHi > sDrawnHi ? oldHi : sDrawnHi;
-    for (Copy &c : sCopy) {
-        if (lo < c.lo)
-            c.lo = lo;
-        if (hi > c.hi)
-            c.hi = hi;
-    }
+    sVisible = sDrawnLo < sDrawnHi;
+    int32 lo = oldLo < sDrawnLo ? oldLo : sDrawnLo, hi = oldHi > sDrawnHi ? oldHi : sDrawnHi;
+    // of the rows drawn on, only those that changed (MAIN MENU's pulse and bounces change a few rows of the list)
+    while (lo < hi && !memcmp(sCanvas + lo * W, sShown + lo * W, W * 4)) ++lo;
+    while (hi > lo && !memcmp(sCanvas + (hi - 1) * W, sShown + (hi - 1) * W, W * 4)) --hi;
+    if (lo < hi)
+        memcpy(sShown + lo * W, sCanvas + lo * W, (size_t)(hi - lo) * W * 4);
+    for (Copy &c : sCopy)
+        for (int k = 0; k < 2; ++k) {
+            if (lo < c.lo[k])
+                c.lo[k] = lo;
+            if (hi > c.hi[k])
+                c.hi[k] = hi;
+        }
     sDirty      = false;
     sLastRedraw = NowUs();
 }
@@ -2706,7 +2716,8 @@ bool TvMenu::Init(const void *ttf, unsigned ttfSize)
 {
     InitFonts(ttf, ttfSize);
     memset(sCanvas, 0, sizeof(sCanvas));
-    for (Copy &c : sCopy) c = Copy{ NULL, NULL, 0, H };
+    memset(sShown, 0, sizeof(sShown));
+    for (Copy &c : sCopy) c = Copy{ NULL, { NULL, NULL }, { 0, 0 }, { H, H }, 0 };
     sReady = true;
     sDirty = true;
     DEV_LOG("TV menu: up (%s)", sTtf ? "the system font" : "the debug glyphs");
@@ -2731,9 +2742,10 @@ bool TvMenu::Init()
 void TvMenu::Shutdown()
 {
     for (Copy &c : sCopy) {
-        if (c.tex)
-            SDL_DestroyTexture(c.tex);
-        c = Copy{ NULL, NULL, 0, H };
+        for (SDL_Texture *t : c.tex)
+            if (t)
+                SDL_DestroyTexture(t);
+        c = Copy{ NULL, { NULL, NULL }, { 0, 0 }, { H, H }, 0 };
     }
     sReady = false;
 }
@@ -2840,8 +2852,10 @@ bool TvMenu::Frame()
     }
     // the HUD's blinking labels on the GAME tab; the clock elsewhere
     // THEME MAIN MENU: the pulsing colour (a step every two frames) and the bounces
-    const bool pulse = MenuTheme() && (sPick || sTab != TAB_GAME);
-    if (NowUs() - sLastRedraw > (pulse ? 33000 : sTab == TAB_GAME && !sPick ? 125000 : 1000000))
+    // (still: the pulse a step every four frames, the CPU's redraws halved)
+    const bool pulse  = MenuTheme() && (sPick || sTab != TAB_GAME);
+    const bool moving = sMenuAnim.moving || sMenuAnim.tmoving || sMenuAnim.prevOff != 0 || sMenuAnim.prevText != 0 || sMenuAnim.pos != (float)sMenuAnim.cur;
+    if (NowUs() - sLastRedraw > (pulse ? (moving ? 33000 : 66000) : sTab == TAB_GAME && !sPick ? 125000 : 1000000))
         sDirty = true;
     return true;
 }
@@ -2886,27 +2900,50 @@ void TvMenu::DrawOverlay(SDL_Renderer *renderer)
         if (!c)
             return;
         c->renderer = renderer;
-        c->tex      = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, W, H);
-        if (!c->tex) {
-            DEV_LOG("TV menu: no texture (%s)", SDL_GetError());
-            return;
+        for (int k = 0; k < 2; ++k) {
+            c->tex[k] = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, W, H);
+            if (!c->tex[k]) {
+                DEV_LOG("TV menu: no texture (%s)", SDL_GetError());
+                return;
+            }
+            SDL_SetTextureBlendMode(c->tex[k], SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(c->tex[k], SDL_ScaleModeLinear);
+            c->lo[k] = 0, c->hi[k] = H;
         }
-        SDL_SetTextureBlendMode(c->tex, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(c->tex, SDL_ScaleModeLinear);
-        c->lo = 0, c->hi = H;
+        c->cur = 1; // the first update goes to texture 0
     }
-    if (!c->tex)
+    if (!c->tex[0] || !c->tex[1])
         return;
-    if (c->lo < c->hi) { // the rows it lacks
-        const SDL_Rect rows = { 0, c->lo, W, c->hi - c->lo };
-        SDL_UpdateTexture(c->tex, &rows, sCanvas + c->lo * W, W * 4);
-        c->lo = H, c->hi = 0;
+    if (c->lo[c->cur] < c->hi[c->cur]) { // a change: to the other texture, with the rows it lacks
+        c->cur = 1 - c->cur;
+        const int k = c->cur;
+        const SDL_Rect rows = { 0, c->lo[k], W, c->hi[k] - c->lo[k] };
+        SDL_UpdateTexture(c->tex[k], &rows, sCanvas + c->lo[k] * W, W * 4);
+        c->lo[k] = H, c->hi[k] = 0;
     }
     if (sVisible)
-        SDL_RenderCopy(renderer, c->tex, NULL, NULL); // over the game's picture (the logical size: the same shape)
+        SDL_RenderCopy(renderer, c->tex[c->cur], NULL, NULL); // over the game's picture (the logical size: the same shape)
 }
 
 void TvMenu::TestHold(unsigned buttons) { sTestHeld = buttons; }
+
+bool TvMenu::GameLetter(int c, const uint32_t **pix, int *w, int *h, int *py)
+{
+    if (!sGameFont || c < GLYPH_FIRST || c >= GLYPH_FIRST + GLYPH_COUNT)
+        return false;
+    const GameGlyph &g = sGame[GS_SMALLFONT][c - GLYPH_FIRST];
+    if (!g.has)
+        return false;
+    *pix = g.pix, *w = g.w, *h = g.h, *py = g.py;
+    return true;
+}
+
+int TvMenu::TestRedrawUs()
+{
+    const int64_t t = NowUs();
+    Redraw();
+    return (int)(NowUs() - t);
+}
 
 const uint32_t *TvMenu::TestCanvas(int *w, int *h)
 {

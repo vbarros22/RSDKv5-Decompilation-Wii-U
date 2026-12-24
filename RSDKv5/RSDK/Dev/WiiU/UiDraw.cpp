@@ -4,6 +4,7 @@
 #if RETRO_USE_GAMEPAD_UI
 
 #include "RSDK/Dev/WiiU/UiFont.hpp"
+#include "RSDK/Dev/WiiU/TvMenu.hpp"
 
 #include <math.h>
 #include <string.h>
@@ -340,6 +341,72 @@ static int PixelSize(float scale)
     return px < 4 ? 4 : px > 255 ? 255 : px;
 }
 
+// ---- the game's own letters (OPTIONS > FONT: GAME, shared with the TV menu): UI/SmallFont.bin's, which TvMenu copies at
+// boot, in a texture of ours, drawn at whole multiples of their pixels so that they stay sharp. What they lack (accents,
+// Japanese) comes from the console's font.
+struct GameLetterAt {
+    int16_t x, y, w, h, py;
+    bool has, ink; // in the set; with pixels (a space has none)
+};
+static GameLetterAt sGame[95];
+static int sGameTex = -1, sGameCap = 8;
+static bool sGameOn, sGameTried;
+
+static void BuildGameLetters()
+{
+    sGameTried = true;
+    enum { TW = 512, TH = 128 };
+    static std::vector<uint32_t> px;
+    px.assign((size_t)TW * TH, 0);
+    int x = 0, y = 0, rowH = 0, n = 0;
+    for (int c = 32; c < 127; ++c) {
+        GameLetterAt &g = sGame[c - 32];
+        const uint32_t *pix;
+        int w, h, py;
+        if (!TvMenu::GameLetter(c, &pix, &w, &h, &py))
+            continue;
+        g.has = true, g.w = (int16_t)w, g.h = (int16_t)h, g.py = (int16_t)py;
+        if (!pix || w <= 0 || h <= 0) {
+            if (g.w <= 0)
+                g.w = 4;
+            continue;
+        }
+        if (x + w + 1 > TW)
+            x = 0, y += rowH + 1, rowH = 0;
+        if (y + h > TH)
+            break;
+        for (int j = 0; j < h; ++j)
+            memcpy(&px[(size_t)(y + j) * TW + x], pix + j * w, (size_t)w * 4);
+        g.x = (int16_t)x, g.y = (int16_t)y, g.ink = true;
+        x += w + 1;
+        rowH = h > rowH ? h : rowH;
+        ++n;
+    }
+    if (n < 60)
+        return;
+    if (sGame['H' - 32].ink)
+        sGameCap = sGame['H' - 32].h;
+    sGameTex = MakeTexture(px.data(), TW, TH);
+    if (sGameTex >= 0 && sTextures[sGameTex].tex)
+        SDL_SetTextureScaleMode(sTextures[sGameTex].tex, SDL_ScaleModeNearest);
+}
+
+void UseGameFont(bool on)
+{
+    if (on && !sGameTried && sRenderer)
+        BuildGameLetters();
+    sGameOn = on && sGameTex >= 0;
+}
+
+static const GameLetterAt *GameLetterOf(uint32_t cp) { return sGameOn && cp >= 32 && cp < 127 && sGame[cp - 32].has ? &sGame[cp - 32] : NULL; }
+// Texture pixels a letter's pixel takes: its capitals about as tall as the console font's (19 UI pixels at scale 1)
+static int GameScale(float scale)
+{
+    const int s = (int)(19.0f * scale * K / sGameCap + 0.5f);
+    return s < 1 ? 1 : s;
+}
+static float GameAdvance(const GameLetterAt &g, int s) { return (g.ink ? g.w : 4) * (float)s; }
+
 // The width of the codepoints [s, e) at `scale`, in UI pixels
 static float RunWidth(const char *s, const char *e, float scale)
 {
@@ -351,10 +418,15 @@ static float RunWidth(const char *s, const char *e, float scale)
         }
         return n * UiFont::ADVANCE * (LINE * scale / 9.0f);
     }
-    const int px = PixelSize(scale);
+    const int px = PixelSize(scale), gs = GameScale(scale);
     float w      = 0;
-    while (s < e)
-        w += GetGlyph(Utf8Next(&s), px).advance;
+    while (s < e) {
+        const uint32_t cp = Utf8Next(&s);
+        if (const GameLetterAt *g = GameLetterOf(cp))
+            w += GameAdvance(*g, gs);
+        else
+            w += GetGlyph(cp, px).advance;
+    }
     return w / K;
 }
 
@@ -415,11 +487,25 @@ static void DrawRun(const char *s, const char *e, float x, float y, float scale,
         }
         return;
     }
-    const int px = PixelSize(scale);
+    const int px = PixelSize(scale), gs = GameScale(scale);
     float pen    = floorf(TX(x) + 0.5f);
     const float base = floorf(TY(y + BASELINE * scale) + 0.5f);
+    const float mid  = floorf(TY(y + (BASELINE - 9.5f) * scale) + 0.5f); // the capitals' middle
     while (s < e) {
-        const Glyph &g = GetGlyph(Utf8Next(&s), px);
+        const uint32_t cp = Utf8Next(&s);
+        if (const GameLetterAt *gl = GameLetterOf(cp)) {
+            if (gl->ink) {
+                const OwnTexture &t = sTextures[sGameTex];
+                UseTexture(t.tex);
+                const float top = mid + gl->py * gs;
+                Quad(pen, top, pen + gl->w * gs, top + gl->h * gs, gl->x / (float)t.w, gl->y / (float)t.h, (gl->x + gl->w) / (float)t.w,
+                     (gl->y + gl->h) / (float)t.h, c);
+                UseTexture(sAtlas);
+            }
+            pen += GameAdvance(*gl, gs);
+            continue;
+        }
+        const Glyph &g = GetGlyph(cp, px);
         if (g.w > 0) {
             const float gx = floorf(pen + g.ox + 0.5f), gy = base + g.oy;
             Quad(gx, gy, gx + g.w, gy + g.h, g.x / (float)ATLAS_W, g.y / (float)ATLAS_H, (g.x + g.w) / (float)ATLAS_W,

@@ -1755,6 +1755,7 @@ static void DrawRipple()
 
 static void Draw()
 {
+    UiDraw::UseGameFont(Port::gameFont);
     if (!UiDraw::Begin(T().bg))
         return;
     DrawBackdrop(HEADER_H);
