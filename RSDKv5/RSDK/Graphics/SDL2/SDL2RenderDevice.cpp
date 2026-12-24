@@ -108,6 +108,7 @@ bool RenderDevice::Init()
 
 #if RETRO_USE_GAMEPAD_UI
     GamepadUi::Init(); // the GamePad's screen; without it the GamePad shows the game as before
+    TvMenu::Init();    // SELECT's menu on the TV
 #endif
 
     InitInputDevices();
@@ -238,6 +239,7 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
         SDL_SetRenderDrawColor(target, 0, 0, 0, 0xFF - (dimAmount * 0xFF));
         SDL_RenderFillRect(target, NULL);
     }
+    TvMenu::DrawOverlay(target); // SELECT's menu on the GamePad too, over the game as on the TV
     SDL_RenderSetLogicalSize(target, 0, 0); // the GamePad screen's own drawing is in the window's pixels
     return true;
 }
@@ -460,6 +462,10 @@ void RenderDevice::FlipScreen()
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0xFF - (dimAmount * 0xFF));
         SDL_RenderFillRect(renderer, NULL);
     }
+#if RETRO_USE_GAMEPAD_UI
+    TvMenu::DrawOverlay(renderer); // SELECT's menu, the FPS counter, the notices: over the picture, never dimmed
+    TvMenu::FrameShown();
+#endif
     // no change here
     SDL_RenderPresent(renderer);
 
@@ -497,6 +503,7 @@ void RenderDevice::Release(bool32 isRefresh)
 
 #if RETRO_USE_GAMEPAD_UI
     if (!isRefresh)
+        TvMenu::Shutdown();
         GamepadUi::Shutdown();
 #endif
 

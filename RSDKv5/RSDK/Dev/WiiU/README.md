@@ -34,3 +34,22 @@ only and does not swap, and the GamePad's window, presented right after it (`Gam
 at the end of `RenderDevice::FlipScreen`), swaps both screens.
 
 Built when `RETRO_USE_GAMEPAD_UI` is 1: `wiiu/CMakeLists.txt` sets it (option `RSDKv5_WIIU_GAMEPAD_UI`).
+
+## SELECT's menu on the TV (TvMenu.cpp)
+
+The GamePad's - button opens a widescreen menu over the game on the TV, worked with the buttons: the pause menu of
+tinaut1986's Vita port (`VitaUi.cpp` there), with the GamePad screen's tabs (GAME, ACHIEVEMENTS, OPTIONS, EXTRAS) and the
+Vita's four looks (CLASSIC, MANIA, PAUSE, MAIN MENU). While it is open the game stands still: `RetroEngine.cpp` skips the
+engine's pass and `FlipScreen` shows the last picture again with the menu over it.
+
+- **Canvas:** the CPU draws into a 960x544 RGBA canvas, as on the Vita, only when something changed. Each renderer that
+  shows it (the TV's, and the GamePad's while it mirrors the game) has a texture of it that gets only the rows it lacks,
+  drawn over the game's picture at the renderer's logical size (424x240, the same shape).
+- **Text:** the console's shared font through stb_truetype, the bold sizes a pixel wider; the game's own letters with
+  OPTIONS > FONT. The 8x8 debug glyphs stand in when the font cannot be read.
+- **Buttons:** read from every SDL game controller by label: A accepts, B goes back, L / R change the tab, - closes it.
+  Drawn as the Wii U's, the game's own Nintendo icons in the styled looks.
+- **Shared with the GamePad screen:** the options file (`tvtheme`, `gamefont`, `fps` are this menu's), the achievement
+  dates, the item boxes' row, OPTIONS > GAMEPAD (the same as R3).
+- **Not brought over:** the Vita's updater, DEBUG tab, loading box, picture options, accept button choice, trophy
+  pictures (the game's ring stands in) and touch.

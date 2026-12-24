@@ -1120,7 +1120,7 @@ static void DrawThemeList()
     }
 }
 
-static void SetMode(int mode);
+void SetMode(int mode);
 static void GoMirror() { SetMode(1); }
 static void GoOff() { SetMode(2); }
 
@@ -2000,7 +2000,7 @@ static uint32_t OnForegroundAcquire(void *)
 #endif
 
 // OPTIONS > GAMEPAD, the right stick and the hold: 0 this screen, 1 MIRROR, 2 OFF
-static void SetMode(int mode)
+void SetMode(int mode)
 {
     if (mode < 0 || mode > 2 || mode == Port::gamepad)
         return;
@@ -2011,6 +2011,30 @@ static void SetMode(int mode)
     ApplyLcd();
     sDirty = true;
 }
+
+// For SELECT's menu on the TV (TvMenu.cpp), which shows what this screen keeps
+void AchDate(int i, char *out, unsigned cap)
+{
+    if (i < 0 || i >= AchCount()) {
+        if (cap)
+            out[0] = 0;
+        return;
+    }
+    AchDateText(i, out, cap);
+}
+
+int RecentItems(int *types, int max)
+{
+    PortGameInfo gi;
+    PortGame_GetInfo(&gi);
+    ExpireItems(gi);
+    int n = 0;
+    for (; n < sItemCount && n < max; ++n)
+        types[n] = sItems[n].type;
+    return n;
+}
+
+void Changed() { sDirty = true; }
 
 void Frame()
 {

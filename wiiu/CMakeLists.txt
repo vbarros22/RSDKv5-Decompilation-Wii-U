@@ -16,6 +16,7 @@ add_library(RSDKv5 OBJECT
 	"../RSDKv5/RSDK/Core/ModAPI.cpp"
 	"../RSDKv5/RSDK/Dev/Debug.cpp"
 	"../RSDKv5/RSDK/Dev/WiiU/GamepadUi.cpp"
+	"../RSDKv5/RSDK/Dev/WiiU/TvMenu.cpp"
 	"../RSDKv5/RSDK/Dev/WiiU/Port.cpp"
 	"../RSDKv5/RSDK/Dev/WiiU/PortText.cpp"
 	"../RSDKv5/RSDK/Dev/WiiU/UiDraw.cpp"

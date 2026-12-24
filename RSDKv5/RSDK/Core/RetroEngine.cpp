@@ -90,6 +90,7 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
         InitEngine();
 #if RETRO_USE_GAMEPAD_UI
         GamepadUi::LoadArtAtBoot(); // the GAME tab's art from the game's own sprites, before the first scene
+        TvMenu::LoadArtAtBoot();
 #endif
 #if RETRO_USE_MOD_LOADER
         // we confirmed the game actually is valid & running, lets start some callbacks
@@ -120,6 +121,14 @@ int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
             RenderDevice::UpdateFPSCap();
 
             AudioDevice::FrameInit();
+
+#if RETRO_USE_GAMEPAD_UI
+            // SELECT's menu on the TV: while it is open the game stands still and the last picture shows under it
+            if (TvMenu::Frame()) {
+                RenderDevice::FlipScreen();
+                continue;
+            }
+#endif
 
 #if RETRO_REV02
             SKU::userCore->FrameInit();

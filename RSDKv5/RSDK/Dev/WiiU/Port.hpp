@@ -22,6 +22,10 @@ extern bool extras;      // OPTIONS > EXTRAS: shows the EXTRAS tab
 extern bool immortal;    // EXTRAS > IMMORTAL (PortGame_Immortal)
 extern bool airJump;     // EXTRAS > AIR JUMP (PortGame_AirJump): hold the jump button the game calls X in the air
 extern bool cameraAhead; // OPTIONS > CAMERA: AHEAD moves the view ahead of the player at speed
+// SELECT's menu on the TV (TvMenu.cpp)
+extern int tvTheme;      // its OPTIONS > THEME: 0 CLASSIC, 1 MANIA, 2 PAUSE, 3 MAIN MENU
+extern bool gameFont;    // its OPTIONS > FONT: the game's own letters instead of the console's
+extern int fps;          // its OPTIONS > SHOW FPS: 0 off, 1 top left, 2 top right, 3 bottom left, 4 bottom right
 
 void Load();
 void Save();

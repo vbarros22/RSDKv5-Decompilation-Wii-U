@@ -40,6 +40,13 @@ bool TakeEvent(const SDL_Event &event);
 // and the GamePad's present (which swaps both screens).
 void Frame();
 
+// OPTIONS > GAMEPAD: 0 this screen, 1 mirror, 2 off (saved; R3 goes to the next).
+void SetMode(int mode);
+// For SELECT's menu on the TV (TvMenu.cpp): an achievement's date ("" unknown), the item boxes' row as this screen shows
+// it (the types, oldest first; returns how many), and an option it changed (this screen is drawn again).
+void AchDate(int i, char *out, unsigned cap);
+int RecentItems(int *types, int max);
+void Changed();
 // Tests: a touch at (x, y) in the 320x240 screen's pixels, held or not.
 void TestTouch(int x, int y, bool held);
 void TestSetTab(int tab);

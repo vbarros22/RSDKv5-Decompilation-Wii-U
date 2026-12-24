@@ -612,6 +612,7 @@ extern "C" {
 #include "RSDK/Dev/WiiU/GameInfo.h"
 #include "RSDK/Dev/WiiU/Port.hpp"
 #include "RSDK/Dev/WiiU/GamepadUi.hpp"
+#include "RSDK/Dev/WiiU/TvMenu.hpp"
 #endif
 #endif
 
