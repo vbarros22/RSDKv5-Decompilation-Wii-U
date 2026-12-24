@@ -138,6 +138,10 @@ void RenderDevice::CopyFrameBuffer()
 static SDL_Renderer *mirrorRenderer;
 static SDL_Texture *mirrorTexture[SCREEN_COUNT];
 static float2 mirrorSize;
+#if RETRO_SDL2_SCREEN_FILTERS
+static SDL_Texture *mirrorScanlines[2]; // the CRT filters' overlays, as the TV's
+static bool BuildScanlineTextures(SDL_Renderer *target, SDL_Texture *scanlineTexture[2], float textureHeight);
+#endif
 
 bool RenderDevice::DrawGameOn(SDL_Renderer *target)
 {
@@ -147,14 +151,24 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
 
     // The textures at the TV's textures' size, made again when that or the renderer changes
     if (target != mirrorRenderer || mirrorSize.x != textureSize.x || mirrorSize.y != textureSize.y) {
-        if (target == mirrorRenderer)
+        if (target == mirrorRenderer) {
             for (int32 s = 0; s < SCREEN_COUNT; ++s)
                 if (mirrorTexture[s])
                     SDL_DestroyTexture(mirrorTexture[s]);
+#if RETRO_SDL2_SCREEN_FILTERS
+            for (int32 t = 0; t < 2; ++t)
+                if (mirrorScanlines[t])
+                    SDL_DestroyTexture(mirrorScanlines[t]);
+#endif
+        }
         // nearest: the game's pixels at whole sizes (424x240 twice over on the GamePad's 854x480)
         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
         for (int32 s = 0; s < SCREEN_COUNT; ++s)
             mirrorTexture[s] = SDL_CreateTexture(target, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, textureSize.x, textureSize.y);
+#if RETRO_SDL2_SCREEN_FILTERS
+        mirrorScanlines[0] = mirrorScanlines[1] = NULL;
+        BuildScanlineTextures(target, mirrorScanlines, textureSize.y);
+#endif
         mirrorRenderer = target;
         mirrorSize     = textureSize;
     }
@@ -180,6 +194,7 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
     SDL_RenderSetLogicalSize(target, videoSettings.pixWidth, SCREEN_YSIZE);
     SDL_SetRenderDrawColor(target, 0, 0, 0, 0xFF);
     SDL_RenderClear(target);
+    // Each screen's quad, as FlipScreen draws them
     int32 starts[SCREEN_COUNT] = { 0 };
     switch (count) {
         default:
@@ -192,11 +207,31 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
         case 2: starts[0] = 6, starts[1] = 12; break;
 #endif
     }
-    for (int32 s = 0; s < count; ++s) {
+    const int32 quads = count;
+#if RETRO_SDL2_SCREEN_FILTERS
+    // OPTIONS > VIDEO's filter, as on the TV: smooth sampling for the linear ones, scanlines for the CRT ones
+    const int32 filter = videoSettings.shaderID;
+#if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 12))
+    const SDL_ScaleMode scale =
+        (filter > SDL2_FILTER_NONE && filter < shaderCount && shaderList[filter].linear) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest;
+#endif
+#endif
+    for (int32 s = 0; s < quads && s < count; ++s) {
+#if RETRO_SDL2_SCREEN_FILTERS && (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 12))
+        SDL_SetTextureScaleMode(mirrorTexture[s], scale);
+#endif
         const RenderVertex *v = &vertexBuffer[starts[s]];
         SDL_RenderGeometryRaw(target, mirrorTexture[s], &v->pos.x, sizeof(RenderVertex), (SDL_Color *)&v->color, sizeof(RenderVertex), &v->tex.x,
                               sizeof(RenderVertex), 6, NULL, 0, 0);
     }
+#if RETRO_SDL2_SCREEN_FILTERS
+    SDL_Texture *overlay = filter == SDL2_FILTER_CRT_LIGHT ? mirrorScanlines[0] : filter == SDL2_FILTER_CRT_STRONG ? mirrorScanlines[1] : NULL;
+    for (int32 s = 0; overlay && s < quads; ++s) {
+        const RenderVertex *v = &vertexBuffer[starts[s]];
+        SDL_RenderGeometryRaw(target, overlay, &v->pos.x, sizeof(RenderVertex), (SDL_Color *)&v->color, sizeof(RenderVertex), &v->tex.x,
+                              sizeof(RenderVertex), 6, NULL, 0, 0);
+    }
+#endif
     const float dimAmount = videoSettings.dimMax * videoSettings.dimPercent;
     if (dimAmount < 1.0f) {
         SDL_SetRenderDrawBlendMode(target, SDL_BLENDMODE_BLEND);
@@ -702,11 +737,16 @@ bool RenderDevice::InitGraphicsAPI()
 }
 
 #if RETRO_SDL2_SCREEN_FILTERS
-bool RenderDevice::CreateScanlineTextures()
+// The two scanline overlays on `target` (the TV's renderer, or the GamePad's for MIRROR)
+static bool BuildScanlineTextures(SDL_Renderer *target, SDL_Texture *scanlineTexture[2], float textureHeight);
+
+bool RenderDevice::CreateScanlineTextures() { return BuildScanlineTextures(renderer, scanlineTexture, textureSize.y); }
+
+static bool BuildScanlineTextures(SDL_Renderer *renderer, SDL_Texture *scanlineTexture[2], float textureHeight)
 {
     // One overlay row group per row of the screen texture, so the overlay can reuse the
     // screen quads' texture coordinates and stays aligned with the game's pixel rows.
-    const int32 rows   = (int32)textureSize.y;
+    const int32 rows   = (int32)textureHeight;
     const int32 height = rows * SCANLINE_SUBROWS;
 
     uint32 *pixels = (uint32 *)malloc(SCANLINE_TEXTURE_W * height * sizeof(uint32));
