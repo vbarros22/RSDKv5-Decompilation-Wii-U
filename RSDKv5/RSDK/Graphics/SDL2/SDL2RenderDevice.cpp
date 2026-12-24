@@ -210,8 +210,9 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
     }
     const int32 quads = count;
 #if RETRO_SDL2_SCREEN_FILTERS
-    // OPTIONS > VIDEO's filter, as on the TV: smooth sampling for the linear ones, scanlines for the CRT ones
-    const int32 filter = videoSettings.shaderID;
+    // OPTIONS > VIDEO's filter, as on the TV, or the GamePad's own (the TV menu's GAMEPAD FILTER): smooth sampling for
+    // the linear ones, scanlines for the CRT ones
+    const int32 filter = Port::padFilter > 0 ? Port::padFilter - 1 : videoSettings.shaderID;
 #if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 12))
     const SDL_ScaleMode scale =
         (filter > SDL2_FILTER_NONE && filter < shaderCount && shaderList[filter].linear) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest;

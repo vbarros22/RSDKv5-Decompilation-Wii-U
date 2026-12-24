@@ -25,6 +25,7 @@ bool Port::cameraAhead = false;
 int Port::tvTheme      = 1;
 bool Port::gameFont    = false;
 int Port::fps          = 0;
+int Port::padFilter    = 0;
 
 static void SettingsPath(char *out, size_t cap) { snprintf(out, cap, "%sgamepad-screen.ini", SKU::userFileDir); }
 
@@ -62,6 +63,8 @@ void Port::Load()
             tvTheme = v >= 0 && v <= 3 ? v : 1;
         else if (!strcmp(key, "gamefont"))
             gameFont = v != 0;
+        else if (!strcmp(key, "padfilter"))
+            padFilter = v >= 0 && v <= 4 ? v : 0;
         else if (!strcmp(key, "fps"))
             fps = v >= 0 && v <= 4 ? v : 0;
     }
@@ -79,7 +82,7 @@ void Port::Save()
         return;
     fprintf(f, "gamepad=%d\nhud=%d\ntab=%d\ntheme=%d\nachnotice=%d\nachsound=%d\nextras=%d\nimmortal=%d\nairjump=%d\ncamera=%d\n", gamepad, hud,
             tab, theme, achNotice, (int)achSound, (int)extras, (int)(extras && immortal), (int)(extras && airJump), (int)cameraAhead);
-    fprintf(f, "tvtheme=%d\ngamefont=%d\nfps=%d\n", tvTheme, (int)gameFont, fps);
+    fprintf(f, "tvtheme=%d\ngamefont=%d\nfps=%d\npadfilter=%d\n", tvTheme, (int)gameFont, fps, padFilter);
     fclose(f);
 }
 

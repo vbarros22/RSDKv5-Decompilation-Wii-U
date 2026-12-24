@@ -1286,7 +1286,7 @@ void NextTab(int32 dir)
 }
 
 // OPTIONS: the menu's look, the GamePad, the game, the counter, then INTRO VIDEO (the settings are saved by name)
-enum { OPT_THEME, OPT_FONT, OPT_GAMEPAD, OPT_CAMERA, OPT_EXTRAS, OPT_FPS, OPT_INTRO, OPT_COUNT };
+enum { OPT_THEME, OPT_FONT, OPT_GAMEPAD, OPT_PADFILTER, OPT_CAMERA, OPT_EXTRAS, OPT_FPS, OPT_INTRO, OPT_COUNT };
 enum { EXT_IMMORTAL, EXT_AIRJUMP, EXT_STAGES, EXT_COUNT };
 
 int32 RowCount(int32 tab)
@@ -1312,6 +1312,7 @@ int32 ContentTop() { return Port::tvTheme == THEME_MANIA ? 112 : Port::tvTheme =
 const char *const kFpsName[5]               = { "OFF", "TOP LEFT", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM RIGHT" };
 const char *const kThemeName[THEME_COUNT]   = { "CLASSIC", "MANIA", "PAUSE", "MAIN MENU" };
 const char *const kGamepadName[3]           = { "SECOND SCREEN", "MIRROR", "OFF" };
+const char *const kPadFilterName[5]         = { "AS THE TV", "NONE", "CLEAN", "CRT LIGHT", "CRT STRONG" };
 
 struct CellText {
     const char *name, *help;
@@ -1355,6 +1356,12 @@ void RowText(int32 tab, int32 row, CellText *t)
                     t->help  = Port::gamepad == 0   ? "The GamePad shows its own screen: the HUD, achievements, options. R3 changes this too."
                                : Port::gamepad == 1 ? "The game on the GamePad too, to play off the TV. R3 or a finger held on it for a second changes this."
                                                     : "The GamePad's screen off, to save its battery. R3 or a finger held on it for a second changes this.";
+                    break;
+                case OPT_PADFILTER:
+                    t->name = "GAMEPAD FILTER";
+                    snprintf(t->value, cap, "%s", kPadFilterName[Port::padFilter >= 0 && Port::padFilter < 5 ? Port::padFilter : 0]);
+                    t->index = Port::padFilter, t->count = 5;
+                    t->help  = "The screen filter of the game on the GamePad (MIRROR): the TV's (the game's OPTIONS > VIDEO), or one of its own.";
                     break;
                 case OPT_CAMERA:
                     t->name = "CAMERA";
@@ -1414,6 +1421,7 @@ void ActivateRow(int32 tab, int32 row)
                 case OPT_THEME: Port::tvTheme = (Port::tvTheme + 1) % THEME_COUNT; break;
                 case OPT_FONT: Port::gameFont = !Port::gameFont; break;
                 case OPT_GAMEPAD: GamepadUi::SetMode((Port::gamepad + 1) % 3); break;
+                case OPT_PADFILTER: Port::padFilter = (Port::padFilter + 1) % 5; break;
                 case OPT_CAMERA: Port::cameraAhead = !Port::cameraAhead; break;
                 case OPT_EXTRAS: Port::SetExtras(!Port::extras); break;
                 case OPT_FPS: Port::fps = (Port::fps + 1) % 5; break;
