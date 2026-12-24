@@ -2411,7 +2411,11 @@ void DrawDiorama(int32 top, int32 bottom, int32 edge)
         uint32 *row   = sCanvas + y * W;
         const int32 e = edge - y;
         const bool in = y >= top && y < bottom;
-        for (int32 x = 0; x < W && x < e + B; ++x) row[x] = in && x < e ? 0 : Rgba(0, 0, 0);
+        // the window (clear: the game shows through), then its black edge
+        const int32 clear = in ? (e < 0 ? 0 : e > W ? W : e) : 0, end = e + B < 0 ? 0 : e + B > W ? W : e + B;
+        if (clear)
+            memset(row, 0, (size_t)clear * 4);
+        for (int32 x = clear; x < end; ++x) row[x] = 0xFF000000u;
     }
 }
 
@@ -2557,12 +2561,17 @@ void DrawMenu()
 
 // ---- the counter, the notice
 
+int32 sRedrawUs; // the last redraw's time (on the counter while the menu is open)
+
 void DrawFps()
 {
     if (!Port::fps)
         return;
-    char line[16];
-    snprintf(line, sizeof(line), "%d FPS", sFps);
+    char line[32];
+    if (sOpen)
+        snprintf(line, sizeof(line), "%d FPS  MENU %d.%d MS", sFps, (int)(sRedrawUs / 1000), (int)(sRedrawUs / 100 % 10));
+    else
+        snprintf(line, sizeof(line), "%d FPS", sFps);
     const int32 w = TextW(line, F_BOLD) + 20, h = 28;
     const int32 x = (Port::fps == 1 || Port::fps == 3) ? 8 : W - w - 8, y = Port::fps <= 2 ? 8 : H - h - 8;
     Fill(x, y, w, h, Rgba(0, 0, 0, 150));
@@ -2590,14 +2599,18 @@ void Redraw()
     if (oldLo < oldHi && !sOpen) // (the menu's backdrop covers the whole canvas in every theme)
         memset(sCanvas + oldLo * W, 0, (size_t)(oldHi - oldLo) * W * 4);
     sDrawnLo = H, sDrawnHi = 0;
-    if (sOpen)
+    if (sOpen) {
         DrawMenu();
+        ShearEnd();
+        DrawFps();
+    }
     else {
         DrawFps();
         DrawToast();
     }
     if (sOpen) {
         const int64_t took = NowUs() - redrawStart;
+        sRedrawUs          = (int32)took;
         if (took > 40000) // a redraw that holds the menu back
             DEV_LOG("TV menu redraw: %d ms (theme %d, tab %d)", (int)(took / 1000), Port::tvTheme, (int)sTab);
     }
@@ -2860,10 +2873,12 @@ bool TvMenu::Frame()
     }
     // the HUD's blinking labels on the GAME tab; the clock elsewhere
     // THEME MAIN MENU: the pulsing colour (a step every two frames) and the bounces
-    // (still: the pulse a step every four frames, the CPU's redraws halved)
+    // (the list gliding and the buttons bouncing: every frame, at 60 as the game's menus; still, the pulse every two)
     const bool pulse  = MenuTheme() && (sPick || sTab != TAB_GAME);
     const bool moving = sMenuAnim.moving || sMenuAnim.tmoving || sMenuAnim.prevOff != 0 || sMenuAnim.prevText != 0 || sMenuAnim.pos != (float)sMenuAnim.cur;
-    if (NowUs() - sLastRedraw > (pulse ? (moving ? 33000 : 66000) : sTab == TAB_GAME && !sPick ? 125000 : 1000000))
+    if (pulse && moving)
+        sDirty = true;
+    else if (NowUs() - sLastRedraw > (pulse ? 30000 : sTab == TAB_GAME && !sPick ? 125000 : 1000000))
         sDirty = true;
     return true;
 }
