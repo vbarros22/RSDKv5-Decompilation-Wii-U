@@ -1313,7 +1313,7 @@ int32 ContentTop() { return Port::tvTheme == THEME_MANIA ? 112 : Port::tvTheme =
 const char *const kFpsName[5]               = { "OFF", "TOP LEFT", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM RIGHT" };
 const char *const kThemeName[THEME_COUNT]   = { "CLASSIC", "MANIA", "PAUSE", "MAIN MENU" };
 const char *const kGamepadName[3]           = { "SECOND SCREEN", "MIRROR", "OFF" };
-const char *const kPadFilterName[5]         = { "AS THE TV", "NONE", "CLEAN", "CRT-SOFT", "CRT-SHARP" };
+const char *const kPadFilterName[5]         = { "AS THE TV", "NONE", "CLEAN", "CRT-SHARP", "CRT-SOFT" };
 
 struct CellText {
     const char *name, *help;

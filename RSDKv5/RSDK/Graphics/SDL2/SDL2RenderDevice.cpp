@@ -30,12 +30,14 @@ enum SDL2ScreenFilterIDs {
 // the top row of each line darker, the middle one brighter than the picture, the bottom one a little darker. CRT-Soft
 // keeps the colours and blurs; CRT-Sharp is crisp and takes some green out (its whites are a little pink). SDL_Renderer only multiplies, so these rows (R, G, B, 0-255) multiply the picture and then a copy of
 // it is added at CRT_GLOW (+0.2): row x 1 + 0.2 gives the measured levels, saturating only at the end as the shaders
-// do. CRT-Soft adds that copy half a game pixel to the side: softer.
+// do. CRT-SOFT adds that copy half a game pixel to the side: softer. (The game's list: NONE, CLEAN, CRT-SHARP, CRT-SOFT;
+// measured on the Wii U's captures, where filter 2 came out crisp and filter 3 soft.)
 #define CRT_GLOW (51) // the added copy's alpha: +20%
 static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS][3] = {
-    { { 0x9C, 0x9C, 0x9C }, { 0xE6, 0xE6, 0xE6 }, { 0xB3, 0xB3, 0xB3 } }, // CRT-Soft (Yeetron): 0.81 1.10 0.90, the colours kept
-    { { 0xA6, 0x94, 0x9E }, { 0xEA, 0xD4, 0xE3 }, { 0xC2, 0xAD, 0xBA } }, // CRT-Sharp (Yee64): R 0.85 1.12 0.96, green 8% and blue 3%
-                                                                          // under red (whites go a little pink, as on the Switch)
+    // filter 2, the game's CRT-SHARP: R 0.85 1.12 0.96, green 8% and blue 3% under red (whites a little pink, as on the Switch)
+    { { 0xA6, 0x94, 0x9E }, { 0xEA, 0xD4, 0xE3 }, { 0xC2, 0xAD, 0xBA } },
+    // filter 3, the game's CRT-SOFT: 0.81 1.10 0.90, the colours kept (and the added copy to the side: softer)
+    { { 0x9C, 0x9C, 0x9C }, { 0xE6, 0xE6, 0xE6 }, { 0xB3, 0xB3, 0xB3 } },
 };
 
 // The CRT filters' added copy of the picture: each quad of `starts` with the texture tex[i], added at CRT_GLOW
@@ -45,7 +47,7 @@ static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const RenderVe
 #if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
     if ((filter != SDL2_FILTER_CRT_LIGHT && filter != SDL2_FILTER_CRT_STRONG) || !r)
         return;
-    const float shift = filter == SDL2_FILTER_CRT_LIGHT ? 0.5f / texW : 0.0f;
+    const float shift = filter == SDL2_FILTER_CRT_STRONG ? 0.5f / texW : 0.0f; // CRT-SOFT
     for (int32 i = 0; i < count; ++i) {
         if (!tex[i])
             continue;
