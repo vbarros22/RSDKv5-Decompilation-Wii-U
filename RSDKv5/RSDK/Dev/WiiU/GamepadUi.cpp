@@ -1982,6 +1982,7 @@ static void ApplyLcd()
 #if RETRO_PLATFORM == RETRO_WIIU
     VPADSetLcdMode(VPAD_CHAN_0, off ? VPAD_LCD_OFF : VPAD_LCD_ON);
 #endif
+    SDL_SetHint("SDL_WIIU_DRC_AUDIO", off ? "0" : "1"); // OFF: the GamePad's speaker silent too (SDL_HINT_WIIU_DRC_AUDIO)
     sLcdOff = off;
 }
 
