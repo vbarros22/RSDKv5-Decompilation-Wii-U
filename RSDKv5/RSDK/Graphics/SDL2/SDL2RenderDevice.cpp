@@ -27,14 +27,15 @@ enum SDL2ScreenFilterIDs {
 #define SCANLINE_TEXTURE_W (16)
 
 // The CRT filters as the console versions show them (measured on Switch captures at 720p, three rows a game line):
-// the top row of each line darker, the middle one brighter than the picture, the bottom one a little darker, green
-// more than red. SDL_Renderer only multiplies, so these rows (R, G, B, 0-255) multiply the picture and then a copy of
+// the top row of each line darker, the middle one brighter than the picture, the bottom one a little darker. CRT-Soft
+// keeps the colours and blurs; CRT-Sharp is crisp and takes some green out (its whites are a little pink). SDL_Renderer only multiplies, so these rows (R, G, B, 0-255) multiply the picture and then a copy of
 // it is added at CRT_GLOW (+0.2): row x 1 + 0.2 gives the measured levels, saturating only at the end as the shaders
 // do. CRT-Soft adds that copy half a game pixel to the side: softer.
 #define CRT_GLOW (51) // the added copy's alpha: +20%
 static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS][3] = {
-    { { 0x9C, 0xA8, 0x9C }, { 0xE0, 0xFF, 0xE0 }, { 0xB3, 0xC9, 0xB3 } }, // CRT-Soft (Yeetron): R 0.81 1.08 0.90, G 0.86 1.2 0.99
-    { { 0xA6, 0xA6, 0xA6 }, { 0xEA, 0xEA, 0xEA }, { 0xC2, 0xC2, 0xC2 } }, // CRT-Sharp (Yee64): 0.85 1.12 0.96, the colours kept
+    { { 0x9C, 0x9C, 0x9C }, { 0xE6, 0xE6, 0xE6 }, { 0xB3, 0xB3, 0xB3 } }, // CRT-Soft (Yeetron): 0.81 1.10 0.90, the colours kept
+    { { 0xA6, 0x94, 0x9E }, { 0xEA, 0xD4, 0xE3 }, { 0xC2, 0xAD, 0xBA } }, // CRT-Sharp (Yee64): R 0.85 1.12 0.96, green 8% and blue 3%
+                                                                          // under red (whites go a little pink, as on the Switch)
 };
 
 // The CRT filters' added copy of the picture: each quad of `starts` with the texture tex[i], added at CRT_GLOW
