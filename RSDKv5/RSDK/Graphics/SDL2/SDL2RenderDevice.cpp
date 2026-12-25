@@ -76,10 +76,12 @@ static uint32 crtGreyFrame[SCREEN_COUNT];
 static std::vector<uint16> crtGrey[SCREEN_COUNT];
 static std::vector<uint16> crtGreyOf; // each RGB565 colour's grey (made once: a lookup a pixel)
 
-static const uint16 *GreyFrame(int32 s)
+// At half the screen's size each way (a quarter of the work, and a soft wash, as CRT-SOFT's is): w x h returned
+static const uint16 *GreyFrame(int32 s, int32 *gw, int32 *gh)
 {
-    const int32 w = screens[s].size.x, pitch = screens[s].pitch;
-    if (crtGreyFrame[s] != crtFrameNo || (int32)crtGrey[s].size() != w * SCREEN_YSIZE) {
+    const int32 w = screens[s].size.x / 2, h = SCREEN_YSIZE / 2, pitch = screens[s].pitch;
+    *gw = w, *gh = h;
+    if (crtGreyFrame[s] != crtFrameNo || (int32)crtGrey[s].size() != w * h) {
         if (crtGreyOf.empty()) {
             crtGreyOf.resize(0x10000);
             for (uint32 c = 0; c < 0x10000; ++c) {
@@ -87,12 +89,12 @@ static const uint16 *GreyFrame(int32 s)
                 crtGreyOf[c]   = (uint16)(((l >> 3) << 11) | ((l >> 2) << 5) | (l >> 3));
             }
         }
-        crtGrey[s].resize((size_t)w * SCREEN_YSIZE);
+        crtGrey[s].resize((size_t)w * h);
         const uint16 *src = screens[s].frameBuffer;
         const uint16 *lut = crtGreyOf.data();
         uint16 *dst       = crtGrey[s].data();
-        for (int32 y = 0; y < SCREEN_YSIZE; ++y, src += pitch)
-            for (int32 x = 0; x < w; ++x) *dst++ = lut[src[x]];
+        for (int32 y = 0; y < h; ++y, src += pitch * 2)
+            for (int32 x = 0; x < w; ++x) *dst++ = lut[src[x * 2]];
         crtGreyFrame[s] = crtFrameNo;
     }
     return crtGrey[s].data();
@@ -108,18 +110,20 @@ static void DrawCrtGrey(SDL_Renderer *r, SDL_Texture **grey, const RenderVertex 
         const int32 i  = n;
         SDL_Texture *&t = grey[n * 2 + (crtFrameNo & 1)];
         if (!t) {
-            t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, (int)texSize.x, (int)texSize.y);
+            // half the screens' texture each way: the same texture coordinates reach the half-size grey
+            t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, (int)texSize.x / 2, (int)texSize.y / 2);
             if (!t)
                 continue;
             SDL_SetTextureBlendMode(t, SDL_BLENDMODE_ADD);
-            SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
+            SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
         }
-        const uint16 *src = GreyFrame(i);
-        const int32 w     = screens[i].size.x;
+        int32 w = 0, h = 0;
+        const uint16 *src = GreyFrame(i, &w, &h);
         uint16 *pixels    = NULL;
         int pitch         = 0;
-        if (SDL_LockTexture(t, NULL, (void **)&pixels, &pitch) == 0) {
-            for (int32 y = 0; y < SCREEN_YSIZE; ++y) memcpy((uint8 *)pixels + y * pitch, src + y * w, (size_t)w * 2);
+        const SDL_Rect rc = { 0, 0, w, h };
+        if (SDL_LockTexture(t, &rc, (void **)&pixels, &pitch) == 0) {
+            for (int32 y = 0; y < h; ++y) memcpy((uint8 *)pixels + y * pitch, src + y * w, (size_t)w * 2);
             SDL_UnlockTexture(t);
         }
         RenderVertex v[6];
