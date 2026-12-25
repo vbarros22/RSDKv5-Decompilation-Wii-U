@@ -26,11 +26,42 @@ enum SDL2ScreenFilterIDs {
 #define SCANLINE_SUBROWS  (3)
 #define SCANLINE_TEXTURE_W (16)
 
-// Brightness (0-255) of each overlay row inside one game pixel row; multiplied with the image.
-static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS] = {
-    { 0xFF, 0xFF, 0xC0 }, // light
-    { 0xFF, 0xE8, 0x90 }, // strong
+// The CRT filters as the console versions show them (measured on Switch captures at 720p, three rows a game line):
+// the top row of each line darker, the middle one brighter than the picture, the bottom one a little darker, green
+// more than red. SDL_Renderer only multiplies, so these rows (R, G, B, 0-255) multiply the picture and then a copy of
+// it is added at CRT_GLOW (+0.2): row x 1 + 0.2 gives the measured levels, saturating only at the end as the shaders
+// do. CRT-Soft adds that copy half a game pixel to the side: softer.
+#define CRT_GLOW (51) // the added copy's alpha: +20%
+static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS][3] = {
+    { { 0x9C, 0xA8, 0x9C }, { 0xE0, 0xFF, 0xE0 }, { 0xB3, 0xC9, 0xB3 } }, // CRT-Soft (Yeetron): R 0.81 1.08 0.90, G 0.86 1.2 0.99
+    { { 0xA6, 0x99, 0xA6 }, { 0xEA, 0xF9, 0xEA }, { 0xC2, 0xBF, 0xC2 } }, // CRT-Sharp (Yee64): R 0.85 1.12 0.96, G 0.80 1.18 0.95
 };
+
+// The CRT filters' added copy of the picture: each quad of `starts` with the texture tex[i], added at CRT_GLOW
+static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const int32 *starts, int32 count, int32 filter, float texW)
+{
+#if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
+    if ((filter != SDL2_FILTER_CRT_LIGHT && filter != SDL2_FILTER_CRT_STRONG) || !r)
+        return;
+    const float shift = filter == SDL2_FILTER_CRT_LIGHT ? 0.5f / texW : 0.0f;
+    for (int32 i = 0; i < count; ++i) {
+        if (!tex[i])
+            continue;
+        RenderVertex v[6];
+        memcpy(v, &RenderDevice::vertexBuffer[starts[i]], sizeof(v));
+        for (RenderVertex &k : v) {
+            k.tex.x += shift;
+            ((SDL_Color *)&k.color)->a = CRT_GLOW; // (the colour's bytes as SDL reads them, on either byte order)
+        }
+        SDL_BlendMode mode = SDL_BLENDMODE_NONE;
+        SDL_GetTextureBlendMode(tex[i], &mode);
+        SDL_SetTextureBlendMode(tex[i], SDL_BLENDMODE_ADD);
+        SDL_RenderGeometryRaw(r, tex[i], &v[0].pos.x, sizeof(RenderVertex), (SDL_Color *)&v[0].color, sizeof(RenderVertex), &v[0].tex.x,
+                              sizeof(RenderVertex), 6, NULL, 0, 0);
+        SDL_SetTextureBlendMode(tex[i], mode);
+    }
+#endif
+}
 #endif
 
 uint32 RenderDevice::displayModeIndex = 0;
@@ -233,6 +264,7 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
         SDL_RenderGeometryRaw(target, overlay, &v->pos.x, sizeof(RenderVertex), (SDL_Color *)&v->color, sizeof(RenderVertex), &v->tex.x,
                               sizeof(RenderVertex), 6, NULL, 0, 0);
     }
+    DrawCrtGlow(target, mirrorTexture, starts, quads, filter, textureSize.x);
 #endif
     const float dimAmount = videoSettings.dimMax * videoSettings.dimPercent;
     if (dimAmount < 1.0f) {
@@ -765,8 +797,8 @@ static bool BuildScanlineTextures(SDL_Renderer *renderer, SDL_Texture *scanlineT
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear"); // soft scanline edges at non-integer scales
     for (int32 t = 0; t < 2 && success; ++t) {
         for (int32 y = 0; y < height; ++y) {
-            const uint32 v     = scanlinePatterns[t][y % SCANLINE_SUBROWS];
-            const uint32 pixel = 0xFF000000 | (v << 16) | (v << 8) | v;
+            const uint8 *v     = scanlinePatterns[t][y % SCANLINE_SUBROWS];
+            const uint32 pixel = 0xFF000000 | ((uint32)v[0] << 16) | ((uint32)v[1] << 8) | v[2];
             for (int32 x = 0; x < SCANLINE_TEXTURE_W; ++x) pixels[y * SCANLINE_TEXTURE_W + x] = pixel;
         }
 
@@ -878,6 +910,7 @@ void RenderDevice::DrawScanlines()
         SDL_RenderCopy(renderer, overlay, &src, &dst);
 #endif
     }
+    DrawCrtGlow(renderer, screenTexture, startVerts, count, videoSettings.shaderID, textureSize.x);
 }
 #endif
 
