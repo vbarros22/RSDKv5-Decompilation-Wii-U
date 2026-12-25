@@ -1977,12 +1977,19 @@ static bool sLcdOff, sInBackground;
 static void ApplyLcd()
 {
     const bool off = sReady && Port::gamepad == 2 && !sInBackground;
+    // The GamePad's speaker only while it mirrors the game (or without this screen): its own screen shows the status
+    // and the sound stays on the TV, which saves the GamePad's battery (SDL_HINT_WIIU_DRC_AUDIO)
+    const bool sound = !sReady || Port::gamepad == 1 || sInBackground;
+    static int sSound = -1;
+    if ((int)sound != sSound) {
+        SDL_SetHint("SDL_WIIU_DRC_AUDIO", sound ? "1" : "0");
+        sSound = sound;
+    }
     if (off == sLcdOff)
         return;
 #if RETRO_PLATFORM == RETRO_WIIU
     VPADSetLcdMode(VPAD_CHAN_0, off ? VPAD_LCD_OFF : VPAD_LCD_ON);
 #endif
-    SDL_SetHint("SDL_WIIU_DRC_AUDIO", off ? "0" : "1"); // OFF: the GamePad's speaker silent too (SDL_HINT_WIIU_DRC_AUDIO)
     sLcdOff = off;
 }
 
