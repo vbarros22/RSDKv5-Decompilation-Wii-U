@@ -74,54 +74,63 @@ static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const RenderVe
 static uint32 crtFrameNo = 1;
 static uint32 crtGreyFrame[SCREEN_COUNT];
 static std::vector<uint16> crtGrey[SCREEN_COUNT];
+static std::vector<uint16> crtGreyOf; // each RGB565 colour's grey (made once: a lookup a pixel)
 
 static const uint16 *GreyFrame(int32 s)
 {
     const int32 w = screens[s].size.x, pitch = screens[s].pitch;
     if (crtGreyFrame[s] != crtFrameNo || (int32)crtGrey[s].size() != w * SCREEN_YSIZE) {
+        if (crtGreyOf.empty()) {
+            crtGreyOf.resize(0x10000);
+            for (uint32 c = 0; c < 0x10000; ++c) {
+                const uint32 l = (((c >> 11) & 31) * 8 * 77 + ((c >> 5) & 63) * 4 * 150 + (c & 31) * 8 * 29) >> 8; // 0-255
+                crtGreyOf[c]   = (uint16)(((l >> 3) << 11) | ((l >> 2) << 5) | (l >> 3));
+            }
+        }
         crtGrey[s].resize((size_t)w * SCREEN_YSIZE);
         const uint16 *src = screens[s].frameBuffer;
+        const uint16 *lut = crtGreyOf.data();
         uint16 *dst       = crtGrey[s].data();
         for (int32 y = 0; y < SCREEN_YSIZE; ++y, src += pitch)
-            for (int32 x = 0; x < w; ++x) {
-                const uint32 c = src[x];
-                const uint32 l = (((c >> 11) & 31) * 8 * 77 + ((c >> 5) & 63) * 4 * 150 + (c & 31) * 8 * 29) >> 8; // 0-255
-                *dst++         = (uint16)(((l >> 3) << 11) | ((l >> 2) << 5) | (l >> 3));
-            }
+            for (int32 x = 0; x < w; ++x) *dst++ = lut[src[x]];
         crtGreyFrame[s] = crtFrameNo;
     }
     return crtGrey[s].data();
 }
 
 // The grey copies added (ADD at CRT_GREY) over the screens' quads; grey[] made at the screens' texture size when missing
+// grey[] holds two textures a screen, used in turn: the Wii U renderer waits for the GPU to be done with a texture before
+// it is written, and the one drawn last frame may still be in use
 static void DrawCrtGrey(SDL_Renderer *r, SDL_Texture **grey, const RenderVertex *verts, const int32 *starts, int32 count, float2 texSize)
 {
 #if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
-    for (int32 i = 0; i < count && i < SCREEN_COUNT; ++i) {
-        if (!grey[i]) {
-            grey[i] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, (int)texSize.x, (int)texSize.y);
-            if (!grey[i])
+    for (int32 n = 0; n < count && n < SCREEN_COUNT; ++n) {
+        const int32 i  = n;
+        SDL_Texture *&t = grey[n * 2 + (crtFrameNo & 1)];
+        if (!t) {
+            t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, (int)texSize.x, (int)texSize.y);
+            if (!t)
                 continue;
-            SDL_SetTextureBlendMode(grey[i], SDL_BLENDMODE_ADD);
-            SDL_SetTextureScaleMode(grey[i], SDL_ScaleModeNearest);
+            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_ADD);
+            SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
         }
         const uint16 *src = GreyFrame(i);
         const int32 w     = screens[i].size.x;
         uint16 *pixels    = NULL;
         int pitch         = 0;
-        if (SDL_LockTexture(grey[i], NULL, (void **)&pixels, &pitch) == 0) {
+        if (SDL_LockTexture(t, NULL, (void **)&pixels, &pitch) == 0) {
             for (int32 y = 0; y < SCREEN_YSIZE; ++y) memcpy((uint8 *)pixels + y * pitch, src + y * w, (size_t)w * 2);
-            SDL_UnlockTexture(grey[i]);
+            SDL_UnlockTexture(t);
         }
         RenderVertex v[6];
         memcpy(v, &verts[starts[i]], sizeof(v));
         for (RenderVertex &k : v) ((SDL_Color *)&k.color)->a = CRT_GREY;
-        SDL_RenderGeometryRaw(r, grey[i], &v[0].pos.x, sizeof(RenderVertex), (SDL_Color *)&v[0].color, sizeof(RenderVertex), &v[0].tex.x,
+        SDL_RenderGeometryRaw(r, t, &v[0].pos.x, sizeof(RenderVertex), (SDL_Color *)&v[0].color, sizeof(RenderVertex), &v[0].tex.x,
                               sizeof(RenderVertex), 6, NULL, 0, 0);
     }
 #endif
 }
-static SDL_Texture *crtGreyTexture[SCREEN_COUNT]; // the TV's
+static SDL_Texture *crtGreyTexture[SCREEN_COUNT * 2]; // the TV's
 
 // CLEAN as the consoles': the picture scaled by whole pixels into a target (sharp), that target smoothed to the screen
 static SDL_Texture *cleanTarget;
@@ -359,7 +368,7 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
                               sizeof(RenderVertex), 6, NULL, 0, 0);
     }
 #if RETRO_SDL2_SCREEN_FILTERS
-    static SDL_Texture *mirrorGrey[SCREEN_COUNT];
+    static SDL_Texture *mirrorGrey[SCREEN_COUNT * 2];
     static SDL_Renderer *mirrorGreyFor;
     if (mirrorGreyFor != target) { // (made again for another renderer)
         memset(mirrorGrey, 0, sizeof(mirrorGrey));
