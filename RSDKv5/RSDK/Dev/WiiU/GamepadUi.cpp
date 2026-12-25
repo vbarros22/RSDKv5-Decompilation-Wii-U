@@ -1825,9 +1825,10 @@ bool TakeEvent(const SDL_Event &e)
             // The touch screen's own mouse events: the game's touch input on this screen goes to the UI
             return Port::gamepad != 1 && (e.type == SDL_MOUSEMOTION ? e.motion.which : e.button.which) == SDL_TOUCH_MOUSEID;
         case SDL_CONTROLLERBUTTONDOWN:
-            // The right stick pressed (the game has no use for it): the next mode, this screen -> MIRROR -> OFF
+            // The right stick pressed (the game has no use for it): this screen <-> MIRROR (from OFF: this screen). OFF only
+            // from the menus (players asked for it: R3 reaching OFF got in the way)
             if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK)
-                SetMode((Port::gamepad + 1) % 3);
+                SetMode(Port::gamepad == 0 ? 1 : 0);
             return false;
         default: return false;
     }

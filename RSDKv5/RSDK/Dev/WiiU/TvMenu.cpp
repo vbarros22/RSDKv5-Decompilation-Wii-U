@@ -1356,9 +1356,9 @@ void RowText(int32 tab, int32 row, CellText *t)
                     t->name = "GAMEPAD";
                     snprintf(t->value, cap, "%s", kGamepadName[Port::gamepad >= 0 && Port::gamepad < 3 ? Port::gamepad : 0]);
                     t->index = Port::gamepad, t->count = 3;
-                    t->help  = Port::gamepad == 0   ? "The GamePad shows its own screen: the HUD, achievements, options. R3 changes this too."
-                               : Port::gamepad == 1 ? "The game on the GamePad too, to play off the TV. R3 or a finger held on it for a second changes this."
-                                                    : "The GamePad's screen off, to save its battery. R3 or a finger held on it for a second changes this.";
+                    t->help  = Port::gamepad == 0   ? "The GamePad shows its own screen: the HUD, achievements, options. R3 switches to MIRROR."
+                               : Port::gamepad == 1 ? "The game on the GamePad too, to play off the TV. R3 or a finger held on it for a second goes back."
+                                                    : "The GamePad's screen off, to save its battery. R3 or a finger held on it for a second turns it back on.";
                     break;
                 case OPT_PADFILTER:
                     t->name = "GAMEPAD FILTER";

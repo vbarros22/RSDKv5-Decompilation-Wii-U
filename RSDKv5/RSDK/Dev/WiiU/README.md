@@ -50,6 +50,6 @@ engine's pass and `FlipScreen` shows the last picture again with the menu over i
 - **Buttons:** read from every SDL game controller by label: A accepts, B goes back, L / R change the tab, - closes it.
   Drawn as the Wii U's, the game's own Nintendo icons in the styled looks.
 - **Shared with the GamePad screen:** the options file (`tvtheme`, `gamefont`, `fps` are this menu's), the achievement
-  dates, the item boxes' row, OPTIONS > GAMEPAD (the same as R3).
+  dates, the item boxes' row, OPTIONS > GAMEPAD (R3 switches between the GamePad screen and MIRROR; OFF only from the menus).
 - **Not brought over:** the Vita's updater, DEBUG tab, loading box, picture options, accept button choice, trophy
   pictures (the game's ring stands in) and touch.
