@@ -36,8 +36,8 @@ enum SDL2ScreenFilterIDs {
 static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS][3] = {
     // filter 2, the game's CRT-SHARP (Switch 2's whites: R 0.76 1.05 0.91, G 0.68 1.00 0.83, B 0.72 1.04 0.88: a little pink)
     { { 0x8F, 0x7A, 0x85 }, { 0xD9, 0xCC, 0xD6 }, { 0xB5, 0xA1, 0xAD } },
-    // filter 3, the game's CRT-SOFT (0.72 1.04 0.86, the colours kept)
-    { { 0x85, 0x85, 0x85 }, { 0xD6, 0xD6, 0xD6 }, { 0xA8, 0xA8, 0xA8 } },
+    // filter 3, the game's CRT-SOFT, over the picture with its grey added (CRT_GREY): greyer and darker than SHARP
+    { { 0x99, 0x99, 0xAD }, { 0xE0, 0xDB, 0xF0 }, { 0xB5, 0xB3, 0xC7 } },
 };
 
 // The CRT filters' added copy of the picture: each quad of `starts` with the texture tex[i], added at CRT_GLOW
@@ -45,7 +45,7 @@ static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const RenderVe
                         float texW)
 {
 #if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
-    if ((filter != SDL2_FILTER_CRT_LIGHT && filter != SDL2_FILTER_CRT_STRONG) || !r)
+    if (filter != SDL2_FILTER_CRT_LIGHT || !r) // CRT-SHARP's; CRT-SOFT has its grey
         return;
     (void)texW;
     const float shift = 0.0f;
@@ -66,6 +66,99 @@ static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const RenderVe
         SDL_SetTextureBlendMode(tex[i], mode);
     }
 #endif
+}
+
+// CRT-SOFT's grey: the picture's brightness added before its rows (the Switch 2's CRT-SOFT washes the colours out:
+// yellow's blue rises, light blue's red), as an RGB565 grey copy of each screen made once a frame on the CPU
+#define CRT_GREY (77) // the grey's alpha: +30%
+static uint32 crtFrameNo = 1;
+static uint32 crtGreyFrame[SCREEN_COUNT];
+static std::vector<uint16> crtGrey[SCREEN_COUNT];
+
+static const uint16 *GreyFrame(int32 s)
+{
+    const int32 w = screens[s].size.x, pitch = screens[s].pitch;
+    if (crtGreyFrame[s] != crtFrameNo || (int32)crtGrey[s].size() != w * SCREEN_YSIZE) {
+        crtGrey[s].resize((size_t)w * SCREEN_YSIZE);
+        const uint16 *src = screens[s].frameBuffer;
+        uint16 *dst       = crtGrey[s].data();
+        for (int32 y = 0; y < SCREEN_YSIZE; ++y, src += pitch)
+            for (int32 x = 0; x < w; ++x) {
+                const uint32 c = src[x];
+                const uint32 l = (((c >> 11) & 31) * 8 * 77 + ((c >> 5) & 63) * 4 * 150 + (c & 31) * 8 * 29) >> 8; // 0-255
+                *dst++         = (uint16)(((l >> 3) << 11) | ((l >> 2) << 5) | (l >> 3));
+            }
+        crtGreyFrame[s] = crtFrameNo;
+    }
+    return crtGrey[s].data();
+}
+
+// The grey copies added (ADD at CRT_GREY) over the screens' quads; grey[] made at the screens' texture size when missing
+static void DrawCrtGrey(SDL_Renderer *r, SDL_Texture **grey, const RenderVertex *verts, const int32 *starts, int32 count, float2 texSize)
+{
+#if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
+    for (int32 i = 0; i < count && i < SCREEN_COUNT; ++i) {
+        if (!grey[i]) {
+            grey[i] = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, (int)texSize.x, (int)texSize.y);
+            if (!grey[i])
+                continue;
+            SDL_SetTextureBlendMode(grey[i], SDL_BLENDMODE_ADD);
+            SDL_SetTextureScaleMode(grey[i], SDL_ScaleModeNearest);
+        }
+        const uint16 *src = GreyFrame(i);
+        const int32 w     = screens[i].size.x;
+        uint16 *pixels    = NULL;
+        int pitch         = 0;
+        if (SDL_LockTexture(grey[i], NULL, (void **)&pixels, &pitch) == 0) {
+            for (int32 y = 0; y < SCREEN_YSIZE; ++y) memcpy((uint8 *)pixels + y * pitch, src + y * w, (size_t)w * 2);
+            SDL_UnlockTexture(grey[i]);
+        }
+        RenderVertex v[6];
+        memcpy(v, &verts[starts[i]], sizeof(v));
+        for (RenderVertex &k : v) ((SDL_Color *)&k.color)->a = CRT_GREY;
+        SDL_RenderGeometryRaw(r, grey[i], &v[0].pos.x, sizeof(RenderVertex), (SDL_Color *)&v[0].color, sizeof(RenderVertex), &v[0].tex.x,
+                              sizeof(RenderVertex), 6, NULL, 0, 0);
+    }
+#endif
+}
+static SDL_Texture *crtGreyTexture[SCREEN_COUNT]; // the TV's
+
+// CLEAN as the consoles': the picture scaled by whole pixels into a target (sharp), that target smoothed to the screen
+static SDL_Texture *cleanTarget;
+static int32 cleanScale;
+
+static bool BeginClean(SDL_Renderer *r, int32 filter, float2 pixSize)
+{
+    if (filter != SDL2_FILTER_CLEAN || !r)
+        return false;
+    int ow = 0, oh = 0;
+    SDL_GetRendererOutputSize(r, &ow, &oh);
+    int32 k = oh / SCREEN_YSIZE;
+    if (k < 1)
+        k = 1;
+    if (k > 6)
+        k = 6;
+    if (!cleanTarget || cleanScale != k) {
+        if (cleanTarget)
+            SDL_DestroyTexture(cleanTarget);
+        cleanTarget = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, (int)pixSize.x * k, SCREEN_YSIZE * k);
+        cleanScale  = k;
+        if (!cleanTarget)
+            return false;
+        SDL_SetTextureScaleMode(cleanTarget, SDL_ScaleModeLinear);
+    }
+    if (SDL_SetRenderTarget(r, cleanTarget) != 0)
+        return false;
+    SDL_RenderSetScale(r, (float)k, (float)k);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 0xFF);
+    SDL_RenderClear(r);
+    return true;
+}
+
+static void EndClean(SDL_Renderer *r)
+{
+    SDL_SetRenderTarget(r, NULL);
+    SDL_RenderCopy(r, cleanTarget, NULL, NULL);
 }
 #endif
 
@@ -153,6 +246,9 @@ bool RenderDevice::Init()
 
 void RenderDevice::CopyFrameBuffer()
 {
+#if RETRO_SDL2_SCREEN_FILTERS
+    ++crtFrameNo; // CRT-SOFT's grey copies are made again for this frame
+#endif
     int32 pitch    = 0;
     uint16 *pixels = NULL;
 
@@ -263,6 +359,14 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
                               sizeof(RenderVertex), 6, NULL, 0, 0);
     }
 #if RETRO_SDL2_SCREEN_FILTERS
+    static SDL_Texture *mirrorGrey[SCREEN_COUNT];
+    static SDL_Renderer *mirrorGreyFor;
+    if (mirrorGreyFor != target) { // (made again for another renderer)
+        memset(mirrorGrey, 0, sizeof(mirrorGrey));
+        mirrorGreyFor = target;
+    }
+    if (filter == SDL2_FILTER_CRT_STRONG)
+        DrawCrtGrey(target, mirrorGrey, vertexBuffer, starts, quads, textureSize);
     SDL_Texture *overlay = filter == SDL2_FILTER_CRT_LIGHT ? mirrorScanlines[0] : filter == SDL2_FILTER_CRT_STRONG ? mirrorScanlines[1] : NULL;
     for (int32 s = 0; overlay && s < quads; ++s) {
         const RenderVertex *v = &vertexBuffer[starts[s]];
@@ -309,6 +413,9 @@ void RenderDevice::FlipScreen()
     }
 #endif
 
+#if RETRO_SDL2_SCREEN_FILTERS
+    const bool clean = videoSettings.screenCount > 0 && BeginClean(renderer, videoSettings.shaderID, pixelSize);
+#endif
 #if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
     int32 startVert = 0;
     switch (videoSettings.screenCount) {
@@ -493,6 +600,8 @@ void RenderDevice::FlipScreen()
     }
 #endif
 #if RETRO_SDL2_SCREEN_FILTERS
+    if (clean)
+        EndClean(renderer);
     DrawScanlines();
 #endif
 
@@ -893,6 +1002,8 @@ void RenderDevice::DrawScanlines()
 
     int32 startVerts[4];
     const int32 count = GetScreenStartVerts(startVerts);
+    if (videoSettings.shaderID == SDL2_FILTER_CRT_STRONG)
+        DrawCrtGrey(renderer, crtGreyTexture, vertexBuffer, startVerts, count, textureSize);
 
     for (int32 i = 0; i < count; ++i) {
         const int32 startVert = startVerts[i];
@@ -955,7 +1066,8 @@ bool RenderDevice::InitShaders()
 
         for (int32 s = 0; s < SDL2_FILTER_COUNT; ++s) {
             sprintf_s(shaderList[s].name, sizeof(shaderList[s].name), "%s", filterNames[s]);
-            shaderList[s].linear = s == SDL2_FILTER_CLEAN; // the CRT ones sharp, as on the consoles (their softness is the lines)
+            shaderList[s].linear = false; // sharp, as on the consoles: CLEAN smooths its whole-pixel copy (BeginClean), the CRT
+                                          // ones' softness is their lines
         }
 
         shaderCount = SDL2_FILTER_COUNT;
