@@ -38,7 +38,8 @@ static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS][3] = {
 };
 
 // The CRT filters' added copy of the picture: each quad of `starts` with the texture tex[i], added at CRT_GLOW
-static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const int32 *starts, int32 count, int32 filter, float texW)
+static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const RenderVertex *verts, const int32 *starts, int32 count, int32 filter,
+                        float texW)
 {
 #if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
     if ((filter != SDL2_FILTER_CRT_LIGHT && filter != SDL2_FILTER_CRT_STRONG) || !r)
@@ -48,7 +49,7 @@ static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const int32 *s
         if (!tex[i])
             continue;
         RenderVertex v[6];
-        memcpy(v, &RenderDevice::vertexBuffer[starts[i]], sizeof(v));
+        memcpy(v, &verts[starts[i]], sizeof(v));
         for (RenderVertex &k : v) {
             k.tex.x += shift;
             ((SDL_Color *)&k.color)->a = CRT_GLOW; // (the colour's bytes as SDL reads them, on either byte order)
@@ -264,7 +265,7 @@ bool RenderDevice::DrawGameOn(SDL_Renderer *target)
         SDL_RenderGeometryRaw(target, overlay, &v->pos.x, sizeof(RenderVertex), (SDL_Color *)&v->color, sizeof(RenderVertex), &v->tex.x,
                               sizeof(RenderVertex), 6, NULL, 0, 0);
     }
-    DrawCrtGlow(target, mirrorTexture, starts, quads, filter, textureSize.x);
+    DrawCrtGlow(target, mirrorTexture, vertexBuffer, starts, quads, filter, textureSize.x);
 #endif
     const float dimAmount = videoSettings.dimMax * videoSettings.dimPercent;
     if (dimAmount < 1.0f) {
@@ -910,7 +911,7 @@ void RenderDevice::DrawScanlines()
         SDL_RenderCopy(renderer, overlay, &src, &dst);
 #endif
     }
-    DrawCrtGlow(renderer, screenTexture, startVerts, count, videoSettings.shaderID, textureSize.x);
+    DrawCrtGlow(renderer, screenTexture, vertexBuffer, startVerts, count, videoSettings.shaderID, textureSize.x);
 }
 #endif
 
