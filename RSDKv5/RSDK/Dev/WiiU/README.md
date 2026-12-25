@@ -39,7 +39,7 @@ Built when `RETRO_USE_GAMEPAD_UI` is 1: `wiiu/CMakeLists.txt` sets it (option `R
 
 The GamePad's - button opens a widescreen menu over the game on the TV, worked with the buttons: the pause menu of
 tinaut1986's Vita port (`VitaUi.cpp` there), with the GamePad screen's tabs (GAME, ACHIEVEMENTS, OPTIONS, EXTRAS) and the
-Vita's four looks (CLASSIC, MANIA, PAUSE, MAIN MENU). While it is open the game stands still: `RetroEngine.cpp` skips the
+Vita's looks CLASSIC, MANIA and PAUSE (its MAIN MENU look was too slow for the Wii U's CPU). While it is open the game stands still: `RetroEngine.cpp` skips the
 engine's pass and `FlipScreen` shows the last picture again with the menu over it.
 
 - **Canvas:** the CPU draws into a 960x544 RGBA canvas, as on the Vita, only when something changed. Each renderer that

@@ -60,7 +60,7 @@ void Port::Load()
         else if (!strcmp(key, "camera"))
             cameraAhead = v != 0;
         else if (!strcmp(key, "tvtheme"))
-            tvTheme = v >= 0 && v <= 3 ? v : 1;
+            tvTheme = v >= 0 && v <= 2 ? v : 1; // (3, MAIN MENU, is gone: MANIA)
         else if (!strcmp(key, "gamefont"))
             gameFont = v != 0;
         else if (!strcmp(key, "padfilter"))

@@ -50,7 +50,9 @@ int64_t NowUs() { return (int64_t)((double)SDL_GetPerformanceCounter() * 1000000
 bool Flash() { return (NowUs() / (1000000 * 8 / 60)) & 1; } // the HUD's 8-frame blink
 
 // The looks (OPTIONS > THEME, Port::tvTheme)
-enum { THEME_CLASSIC, THEME_MANIA, THEME_PAUSE, THEME_MENU, THEME_COUNT };
+// (The Vita's fourth, MAIN MENU, is left out: on the Wii U's CPU it took ~30 ms a picture and its animations could not
+// keep up. Its code stays, unreachable, THEME_MENU past the count.)
+enum { THEME_CLASSIC, THEME_MANIA, THEME_PAUSE, THEME_COUNT, THEME_MENU = THEME_COUNT };
 
 // ---------------------------------------------------------------- the canvas
 
@@ -1311,7 +1313,7 @@ int32 PickCols() { return ListTheme() ? 1 : PICK_COLS; }
 int32 ContentTop() { return Port::tvTheme == THEME_MANIA ? 112 : Port::tvTheme == THEME_MENU ? 124 : HEADER_H; }
 
 const char *const kFpsName[5]               = { "OFF", "TOP LEFT", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM RIGHT" };
-const char *const kThemeName[THEME_COUNT]   = { "CLASSIC", "MANIA", "PAUSE", "MAIN MENU" };
+const char *const kThemeName[THEME_COUNT]   = { "CLASSIC", "MANIA", "PAUSE" };
 const char *const kGamepadName[3]           = { "SECOND SCREEN", "MIRROR", "OFF" };
 const char *const kPadFilterName[5]         = { "AS THE TV", "NONE", "CLEAN", "CRT-SHARP", "CRT-SOFT" };
 
