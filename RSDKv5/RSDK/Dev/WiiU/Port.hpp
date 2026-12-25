@@ -25,7 +25,7 @@ extern bool cameraAhead; // OPTIONS > CAMERA: AHEAD moves the view ahead of the 
 // SELECT's menu on the TV (TvMenu.cpp)
 extern int tvTheme;      // its OPTIONS > THEME: 0 CLASSIC, 1 MANIA, 2 PAUSE, 3 MAIN MENU
 extern bool gameFont;    // its OPTIONS > FONT: the game's own letters instead of the console's
-extern int padFilter;    // its OPTIONS > GAMEPAD FILTER, the mirror's: 0 as the TV, 1 none, 2 clean, 3 CRT light, 4 CRT strong
+extern int padFilter;    // its OPTIONS > GAMEPAD FILTER, the mirror's: 0 as the TV, 1 none, 2 clean, 3 CRT-Soft, 4 CRT-Sharp
 extern int fps;          // its OPTIONS > SHOW FPS: 0 off, 1 top left, 2 top right, 3 bottom left, 4 bottom right
 
 void Load();

@@ -34,7 +34,7 @@ enum SDL2ScreenFilterIDs {
 #define CRT_GLOW (51) // the added copy's alpha: +20%
 static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS][3] = {
     { { 0x9C, 0xA8, 0x9C }, { 0xE0, 0xFF, 0xE0 }, { 0xB3, 0xC9, 0xB3 } }, // CRT-Soft (Yeetron): R 0.81 1.08 0.90, G 0.86 1.2 0.99
-    { { 0xA6, 0x99, 0xA6 }, { 0xEA, 0xF9, 0xEA }, { 0xC2, 0xBF, 0xC2 } }, // CRT-Sharp (Yee64): R 0.85 1.12 0.96, G 0.80 1.18 0.95
+    { { 0xA6, 0x99, 0xA6 }, { 0xEA, 0xE6, 0xEA }, { 0xC2, 0xB8, 0xC2 } }, // CRT-Sharp (Yee64): R 0.85 1.12 0.96, G 0.80 1.10 0.92 (less green)
 };
 
 // The CRT filters' added copy of the picture: each quad of `starts` with the texture tex[i], added at CRT_GLOW

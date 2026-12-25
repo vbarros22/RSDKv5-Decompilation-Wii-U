@@ -1080,7 +1080,8 @@ uint32 sHeld, sPressed;
 int32 sRepeatFrames;
 bool sTouchDown, sTouchWas;
 int32 sTouchX, sTouchY;
-uint32 sTestHeld; // tests: the buttons held (TestHold)
+uint32 sTestHeld;    // tests: the buttons held (TestHold)
+uint32 sHeldPresses; // presses while the menu was being drawn (on the worker)
 
 uint32 PadButtons()
 {
@@ -1312,7 +1313,7 @@ int32 ContentTop() { return Port::tvTheme == THEME_MANIA ? 112 : Port::tvTheme =
 const char *const kFpsName[5]               = { "OFF", "TOP LEFT", "TOP RIGHT", "BOTTOM LEFT", "BOTTOM RIGHT" };
 const char *const kThemeName[THEME_COUNT]   = { "CLASSIC", "MANIA", "PAUSE", "MAIN MENU" };
 const char *const kGamepadName[3]           = { "SECOND SCREEN", "MIRROR", "OFF" };
-const char *const kPadFilterName[5]         = { "AS THE TV", "NONE", "CLEAN", "CRT LIGHT", "CRT STRONG" };
+const char *const kPadFilterName[5]         = { "AS THE TV", "NONE", "CLEAN", "CRT-SOFT", "CRT-SHARP" };
 
 struct CellText {
     const char *name, *help;
@@ -2559,6 +2560,54 @@ void DrawMenu()
         DrawFooter();
 }
 
+// ---- the worker: the open menu is drawn on another core (the Wii U's CPU took ~30 ms for MAIN MENU, which held the
+// whole loop back), the loop going on at 60 meanwhile. While it draws, nothing it reads changes: the menu's input waits
+// (Frame keeps the presses) and the canvas reaches the textures only through sShown, under sLock.
+SDL_Thread *sWorker;
+SDL_sem *sWake;
+SDL_mutex *sLock;
+SDL_atomic_t sBusy;
+bool sQuit;
+
+void Redraw();
+
+int Worker(void *)
+{
+    SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    while (true) {
+        SDL_SemWait(sWake);
+        if (sQuit)
+            break;
+        Redraw();
+        SDL_AtomicSet(&sBusy, 0);
+    }
+    return 0;
+}
+
+bool Drawing() { return SDL_AtomicGet(&sBusy) != 0; }
+
+// A redraw now: on the worker while the menu is open (when there is one), here otherwise
+void StartRedraw()
+{
+    if (Drawing())
+        return;
+    sDirty = false;
+    if (sOpen && !sWorker && !sQuit) {
+        sLock = SDL_CreateMutex();
+        sWake = SDL_CreateSemaphore(0);
+        if (sLock && sWake)
+            sWorker = SDL_CreateThread(Worker, "TvMenu", NULL);
+        if (!sWorker)
+            sQuit = true; // (no thread: drawn here)
+    }
+    if (sOpen && sWorker) {
+        SDL_AtomicSet(&sBusy, 1);
+        SDL_SemPost(sWake);
+    }
+    else
+        Redraw();
+}
+
 // ---- the counter, the notice
 
 int32 sRedrawUs; // the last redraw's time (on the counter while the menu is open)
@@ -2614,8 +2663,10 @@ void Redraw()
         if (took > 40000) // a redraw that holds the menu back
             DEV_LOG("TV menu redraw: %d ms (theme %d, tab %d)", (int)(took / 1000), Port::tvTheme, (int)sTab);
     }
-    sVisible = sDrawnLo < sDrawnHi;
     int32 lo = oldLo < sDrawnLo ? oldLo : sDrawnLo, hi = oldHi > sDrawnHi ? oldHi : sDrawnHi;
+    if (sLock)
+        SDL_LockMutex(sLock);
+    sVisible = sDrawnLo < sDrawnHi;
     // of the rows drawn on, only those that changed (MAIN MENU's pulse and bounces change a few rows of the list)
     while (lo < hi && !memcmp(sCanvas + lo * W, sShown + lo * W, W * 4)) ++lo;
     while (hi > lo && !memcmp(sCanvas + (hi - 1) * W, sShown + (hi - 1) * W, W * 4)) --hi;
@@ -2628,7 +2679,8 @@ void Redraw()
             if (hi > c.hi[k])
                 c.hi[k] = hi;
         }
-    sDirty      = false;
+    if (sLock)
+        SDL_UnlockMutex(sLock);
     sLastRedraw = NowUs();
 }
 // ---- input on the open menu
@@ -2762,6 +2814,12 @@ bool TvMenu::Init()
 
 void TvMenu::Shutdown()
 {
+    if (sWorker) {
+        sQuit = true;
+        SDL_SemPost(sWake);
+        SDL_WaitThread(sWorker, NULL);
+        sWorker = NULL;
+    }
     for (Copy &c : sCopy) {
         for (SDL_Texture *t : c.tex)
             if (t)
@@ -2849,6 +2907,12 @@ bool TvMenu::Frame()
         return sOpen;
     }
 
+    if (Drawing()) { // the menu being drawn: its input waits, the presses kept
+        sHeldPresses |= sPressed;
+        return true;
+    }
+    sPressed |= sHeldPresses;
+    sHeldPresses = 0;
     if (sClosing || sClosingTouch) { // waiting for the button to be let go
         if (!(sHeld & sClosing))
             CloseMenu();
@@ -2880,6 +2944,8 @@ bool TvMenu::Frame()
         sDirty = true;
     else if (NowUs() - sLastRedraw > (pulse ? 30000 : sTab == TAB_GAME && !sPick ? 125000 : 1000000))
         sDirty = true;
+    if (sDirty && sOpen)
+        StartRedraw();
     return true;
 }
 
@@ -2909,7 +2975,7 @@ void TvMenu::DrawOverlay(SDL_Renderer *renderer)
         sDirty = true;
     }
     if (sDirty)
-        Redraw();
+        StartRedraw();
     Copy *c = NULL;
     for (Copy &k : sCopy)
         if (k.renderer == renderer)
@@ -2937,13 +3003,17 @@ void TvMenu::DrawOverlay(SDL_Renderer *renderer)
     }
     if (!c->tex[0] || !c->tex[1])
         return;
+    if (sLock)
+        SDL_LockMutex(sLock);
     if (c->lo[c->cur] < c->hi[c->cur]) { // a change: to the other texture, with the rows it lacks
         c->cur = 1 - c->cur;
         const int k = c->cur;
         const SDL_Rect rows = { 0, c->lo[k], W, c->hi[k] - c->lo[k] };
-        SDL_UpdateTexture(c->tex[k], &rows, sCanvas + c->lo[k] * W, W * 4);
+        SDL_UpdateTexture(c->tex[k], &rows, sShown + c->lo[k] * W, W * 4);
         c->lo[k] = H, c->hi[k] = 0;
     }
+    if (sLock)
+        SDL_UnlockMutex(sLock);
     if (sVisible)
         SDL_RenderCopy(renderer, c->tex[c->cur], NULL, NULL); // over the game's picture (the logical size: the same shape)
 }
@@ -2970,8 +3040,10 @@ int TvMenu::TestRedrawUs()
 
 const uint32_t *TvMenu::TestCanvas(int *w, int *h)
 {
-    if (sDirty)
+    if (sDirty) {
+        sDirty = false;
         Redraw();
+    }
     *w = W, *h = H;
     return sCanvas;
 }
