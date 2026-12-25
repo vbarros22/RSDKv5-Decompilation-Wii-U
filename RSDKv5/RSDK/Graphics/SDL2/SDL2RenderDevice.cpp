@@ -34,10 +34,10 @@ enum SDL2ScreenFilterIDs {
 // measured on the Wii U's captures, where filter 2 came out crisp and filter 3 soft.)
 #define CRT_GLOW (51) // the added copy's alpha: +20%
 static const uint8 scanlinePatterns[2][SCANLINE_SUBROWS][3] = {
-    // filter 2, the game's CRT-SHARP: R 0.85 1.12 0.96, green 8% and blue 3% under red (whites a little pink, as on the Switch)
-    { { 0xA6, 0x94, 0x9E }, { 0xEA, 0xD4, 0xE3 }, { 0xC2, 0xAD, 0xBA } },
-    // filter 3, the game's CRT-SOFT: 0.81 1.10 0.90, the colours kept (and the added copy to the side: softer)
-    { { 0x9C, 0x9C, 0x9C }, { 0xE6, 0xE6, 0xE6 }, { 0xB3, 0xB3, 0xB3 } },
+    // filter 2, the game's CRT-SHARP (Switch 2's whites: R 0.76 1.05 0.91, G 0.68 1.00 0.83, B 0.72 1.04 0.88: a little pink)
+    { { 0x8F, 0x7A, 0x85 }, { 0xD9, 0xCC, 0xD6 }, { 0xB5, 0xA1, 0xAD } },
+    // filter 3, the game's CRT-SOFT (0.72 1.04 0.86, the colours kept)
+    { { 0x85, 0x85, 0x85 }, { 0xD6, 0xD6, 0xD6 }, { 0xA8, 0xA8, 0xA8 } },
 };
 
 // The CRT filters' added copy of the picture: each quad of `starts` with the texture tex[i], added at CRT_GLOW
@@ -47,7 +47,8 @@ static void DrawCrtGlow(SDL_Renderer *r, SDL_Texture *const *tex, const RenderVe
 #if (SDL_COMPILEDVERSION >= SDL_VERSIONNUM(2, 0, 18))
     if ((filter != SDL2_FILTER_CRT_LIGHT && filter != SDL2_FILTER_CRT_STRONG) || !r)
         return;
-    const float shift = filter == SDL2_FILTER_CRT_STRONG ? 0.5f / texW : 0.0f; // CRT-SOFT
+    (void)texW;
+    const float shift = 0.0f;
     for (int32 i = 0; i < count; ++i) {
         if (!tex[i])
             continue;
@@ -812,6 +813,7 @@ static bool BuildScanlineTextures(SDL_Renderer *renderer, SDL_Texture *scanlineT
             SDL_UpdateTexture(scanlineTexture[t], NULL, pixels, SCANLINE_TEXTURE_W * sizeof(uint32));
             // MOD: result = image * overlay, i.e. darkens the image row by row.
             success = SDL_SetTextureBlendMode(scanlineTexture[t], SDL_BLENDMODE_MOD) == 0;
+            SDL_SetTextureScaleMode(scanlineTexture[t], SDL_ScaleModeNearest); // the lines kept dark (smoothing blurred them away)
         }
     }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
@@ -953,7 +955,7 @@ bool RenderDevice::InitShaders()
 
         for (int32 s = 0; s < SDL2_FILTER_COUNT; ++s) {
             sprintf_s(shaderList[s].name, sizeof(shaderList[s].name), "%s", filterNames[s]);
-            shaderList[s].linear = s != SDL2_FILTER_NONE;
+            shaderList[s].linear = s == SDL2_FILTER_CLEAN; // the CRT ones sharp, as on the consoles (their softness is the lines)
         }
 
         shaderCount = SDL2_FILTER_COUNT;
